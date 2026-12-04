@@ -1,0 +1,31 @@
+<!DOCTYPE html><html class="tall"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+body{padding:40px 64px}
+.win{height:100%;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:9px;padding:14px 18px;border-bottom:1px solid #262b38}
+.dot{width:13px;height:13px;border-radius:50%;background:#3a3f4d}
+.bar .ttl{margin-left:12px;font-size:15px;color:#8a90a2}
+pre{padding:20px 26px;font-size:16.5px;line-height:1.55;white-space:pre-wrap}
+.r{color:#ff7b72}
+</style></head><body>
+<div class="card win">
+<div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="ttl mono">v0.2 · trust, but verify (real output)</span></div>
+<pre class="mono"><span class="dim">PS&gt;</span> dispatch.ps1 -Agent <span class="o">oc</span> -Id t3      <span class="dim"># same file as a running task</span>
+<span class="r">Scope conflict with running task 't1' (oc, idle 0m): tests/test_calc.py &lt;-&gt; tests</span>
+
+<span class="dim">PS&gt;</span> wait.ps1
+<span class="c">== t1</span> [oc deepseek-v4.1-flash] DONE
+CHECK: <span class="o">pass</span> `python tests/test_calc.py`
+SCOPE: <span class="y">OUTSIDE scope: stray.txt</span>          <span class="dim"># an edit nobody declared</span>
+<span class="c">== t4</span> [oc deepseek-v4.1-flash] DONE
+CHECK: <span class="r">FAIL (exit 3)</span>                          <span class="dim"># worker said done; the test says no</span>
+<span class="c">== t5</span> [oc] DEAD -&gt; retry 1/1
+   ERROR: Model unavailable: opencode-go/nope
+<span class="c">== w1</span> [oc deepseek-v4.1-flash] DONE
+CHECK: <span class="o">pass</span>   SCOPE: <span class="o">ok (2 changed files in worktree)</span>
+
+<span class="dim">PS&gt;</span> integrate.ps1 -Id w1
+MERGED orch/w1 into main (1 commit); worktree removed
+<span class="dim">PS&gt;</span> cancel.ps1 -Id ac2
+CANCELLED ac2 (<span class="g">Antigravity conversation force-stopped</span>)</pre>
+</div></body></html>
