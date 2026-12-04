@@ -4,6 +4,37 @@ Set-StrictMode -Off
 $script:OnWindows = ($env:OS -eq 'Windows_NT')
 $script:SkillDir  = Split-Path $PSScriptRoot -Parent
 $script:PsExe     = (Get-Process -Id $PID).Path
+$script:GitExe    = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$script:GitErr    = @()
+
+# Wraps git so its stderr (e.g. "LF will be replaced by CRLF" warnings) never becomes a terminating error
+# under $ErrorActionPreference = 'Stop' in Windows PowerShell 5.1. stdout is returned; stderr lines go to
+# $script:GitErr; $LASTEXITCODE is git's exit code.
+function git {
+  if (-not $script:GitExe) { throw 'git is not installed or not on PATH.' }
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  $err = New-Object System.Collections.Generic.List[string]
+  try {
+    & $script:GitExe @args 2>&1 | ForEach-Object {
+      if ($_ -is [System.Management.Automation.ErrorRecord]) { $err.Add("$_") } else { $_ }
+    }
+  } finally { $ErrorActionPreference = $eap; $script:GitErr = @($err) }
+}
+
+function Find-Exe([string[]]$Names) {   # PATH first, then common per-user install folders not always on PATH
+  foreach ($n in $Names) {
+    if (-not $n) { continue }
+    $c = Get-Command (X $n) -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+  }
+  $dirs = @("$HOME/.local/bin", "$HOME/bin", "$HOME/.npm-global/bin", "$HOME/.bun/bin")
+  if ($env:APPDATA) { $dirs += "$env:APPDATA/npm" }
+  $exts = if ($script:OnWindows) { '.exe', '.cmd', '.bat' } else { '' }
+  foreach ($n in $Names) { foreach ($d in $dirs) { foreach ($e in $exts) {
+    if ($n -and -not [IO.Path]::IsPathRooted($n)) { $p = Join-Path $d "$n$e"; if (Test-Path $p -PathType Leaf) { return $p } }
+  } } }
+  return $null
+}
 
 function X([string]$p) {   # expand %VAR% and a leading ~
   if (-not $p) { return $p }

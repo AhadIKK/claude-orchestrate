@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.1-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.2-8a90a2">
 </p>
 
 <p align="center">
@@ -89,7 +89,7 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 
 ## Install
 
-**Requirements:** Windows with PowerShell 5.1+ (macOS/Linux: PowerShell 7, experimental),
+**Requirements:** Windows with PowerShell 5.1 or 7 (macOS/Linux: PowerShell 7, experimental),
 [Claude Code](https://claude.com/claude-code), [Antigravity](https://antigravity.google) (opened and signed in once)
 and [OpenCode](https://opencode.ai) (desktop app or CLI, with at least one provider connected). Git is strongly recommended.
 
@@ -144,7 +144,7 @@ Defaults live in `skills/orchestrate/config.json` (empty model = the agent's own
 | `worktree_dir` | where `-Worktree` tasks live (default: a sibling folder of the repo) |
 | `oc_exe`, `agy_app`, `agy_ls` | install paths, only if yours differ (`opencode` on PATH is found automatically) |
 
-The optional CLI entries (Codex, Gemini CLI, Aider, Claude CLI) ship with sensible flags but are **untested**;
+The Claude CLI entry is tested (write and read-only modes). Codex, Gemini CLI and Aider ship with sensible flags but are **untested**;
 adjust them for your installed versions.
 
 ## What's in `.orch/`
@@ -180,11 +180,11 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
 
 Being upfront about what it can't do yet:
 
-- **Windows only, in practice.** The scripts are written for PowerShell 7 but have only been tested on Windows
-  PowerShell 5.1. On macOS/Linux the Antigravity install paths are unknown and the SessionStart hook calls
-  `powershell`, which doesn't exist there.
-- **Optional workers are untested.** The Codex CLI, Gemini CLI, Aider and Claude CLI entries are educated guesses
-  at their flags.
+- **Windows only, in practice.** Everything is tested on Windows with both PowerShell 5.1 and 7. macOS/Linux
+  is untested: Antigravity's install paths there are unknown, and the SessionStart hook calls `powershell`,
+  which doesn't exist there.
+- **Most optional workers are untested.** The Claude CLI worker is tested; the Codex CLI, Gemini CLI and Aider
+  entries are educated guesses at their flags.
 - **Antigravity relies on undocumented internals.** Dispatch, force-stop, status and token counts use its local
   `agentapi` and language-server RPCs. An app update can break any of them; each one degrades gracefully, but
   you may lose cancel or token counts until it's patched.

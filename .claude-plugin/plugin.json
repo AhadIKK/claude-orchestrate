@@ -1,6 +1,6 @@
 {
     "name":  "orchestrate",
-    "version":  "0.2.1",
+    "version":  "0.2.2",
     "description":  "Claude as advisor over Antigravity, OpenCode and other CLI agents running in parallel: independent checks, scope audit, worktrees, review panel, session handoff.",
     "author":  {
                    "name":  "AhadIKK"

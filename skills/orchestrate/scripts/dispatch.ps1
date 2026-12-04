@@ -115,9 +115,8 @@ else {
   }
   $exe = X $def.exe
   if (-not ($exe -and (Test-Path $exe))) {
-    $cmd = Get-Command $alt -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $cmd) { throw "'$Agent' CLI not found (tried $($alt -join ', ')). Install it or set its exe in ~/.claude/orchestrate.config.json." }
-    $exe = $cmd.Source
+    $exe = Find-Exe $alt
+    if (-not $exe) { throw "'$Agent' CLI not found (tried $($alt -join ', ')). Install it or set its exe in ~/.claude/orchestrate.config.json." }
   }
   if (-not $Model) { $Model = $def.model } elseif ($Model -eq 'cheap') { $Model = if ($def.model_cheap) { $def.model_cheap } else { $def.model } }
   $models = @($Model)

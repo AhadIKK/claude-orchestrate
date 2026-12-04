@@ -13,7 +13,8 @@ $Root = (Resolve-Path $Root).Path
 if (-not (Test-GitRepo $Root)) { throw 'review.ps1 needs a git repository.' }
 $orch = Join-Path $Root '.orch'; Initialize-Orch $orch
 $diffCmd = if ($Range) { "git diff $Range" } else { 'git diff HEAD' }
-$stat = (& git -C $Root diff --stat @($(if ($Range) { $Range } else { 'HEAD' })) 2>$null | Select-Object -Last 1)
+$stat = (git -C $Root diff --stat @($(if ($Range) { $Range } else { 'HEAD' })) | Select-Object -Last 1)
+if ($LASTEXITCODE -ne 0) { throw "git could not diff '$Range': $(($script:GitErr | Where-Object { $_ -match 'fatal' } | Select-Object -First 1))" }
 if (-not $stat) { throw "Nothing to review: '$diffCmd' is empty." }
 $stamp = Get-Date -Format 'MMdd-HHmm'
 $ids = @()

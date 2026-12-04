@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.2 (2026-12-05)
+
+### Fixed
+- **Windows PowerShell 5.1:** git's "LF will be replaced by CRLF" warning made `integrate.ps1` fail whenever a
+  worker wrote files with Unix line endings. All git calls now go through one wrapper that keeps stderr out of
+  the error stream.
+- `review.ps1` now shows git's real error for a bad range instead of "Nothing to review".
+- CLIs installed in per-user folders that aren't on PATH (`~/.local/bin`, `%APPDATA%/npm`, `~/.bun/bin`…) are
+  found by `dispatch` and `doctor`; the official Claude CLI installer puts it in `~/.local/bin`.
+
+### Tested
+- The full flow on **PowerShell 7.7** (Windows): doctor, dispatch to OpenCode and Antigravity, worktree,
+  cancel, wait with verification, integrate, review panel, report and session start.
+- The **Claude CLI worker**, in write and read-only modes.
+
 ## 0.2.1 (2026-12-05)
 
 ### Added

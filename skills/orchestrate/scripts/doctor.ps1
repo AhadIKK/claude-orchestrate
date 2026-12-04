@@ -65,7 +65,7 @@ if ($Deep) {
 
 # --- optional CLI workers ---
 foreach ($a in $cfg.agents.PSObject.Properties) {
-  $e = Get-Command (X $a.Value.exe) -ErrorAction SilentlyContinue
-  if ($e) { Ok "optional worker '$($a.Name)': $($e.Source)" } else { "[--] optional worker '$($a.Name)' not installed" }
+  $e = Find-Exe @($a.Value.exe)
+  if ($e) { Ok "optional worker '$($a.Name)': $e" } else { "[--] optional worker '$($a.Name)' not installed" }
 }
 if ($bad) { "`n$bad problem(s) found." } else { "`nAll required checks passed." }
