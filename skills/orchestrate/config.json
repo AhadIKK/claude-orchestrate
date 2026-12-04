@@ -1,0 +1,11 @@
+{
+  "oc_exe": "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\resources\\opencode-cli.exe",
+  "oc_model": "opencode-go/deepseek-v4.1-flash",
+  "oc_model_cheap": "opencode-go/deepseek-v4.1-flash",
+  "oc_fallback": "opencode-go/glm-5.4",
+  "agy_app": "%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe",
+  "agy_ls": "%LOCALAPPDATA%\\Programs\\antigravity\\resources\\bin\\language_server.exe",
+  "agy_daemon_dir": "%USERPROFILE%\\.gemini\\antigravity\\daemon",
+  "agy_model": "gemini-4-hydrogen-tiered-high",
+  "agy_model_cheap": "gemini-3.8-flash-tiered"
+}
