@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 (2026-12-05)
+
+### Added
+- **Antigravity force-stop**: `cancel.ps1` now stops Antigravity conversations for real (`ForceStopCascadeTree`), with the stop message as fallback.
+- **Antigravity token counts** in `report.ps1` (from conversation metadata, cached per task).
+- **Antigravity live status**: a conversation that stops without writing a result is marked dead within a minute instead of after `dead_minutes`; stalls are measured by step progress.
+- **Runtime isolation**: each task gets a unique 10-port block (`ORCH_PORT_BASE`) and a scratch folder (`ORCH_TMP`), in the contract and the environment; `verify` runs checks with the same environment.
+- Plugin icon, marketplace description and declared network hosts; `claude plugin validate` passes with no warnings.
+
+### Fixed
+- `report.ps1` measured dead tasks up to "now" instead of their last activity.
+
 ## 0.2.0 (2026-12-04)
 
 ### Added

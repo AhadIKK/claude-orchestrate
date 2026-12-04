@@ -1,6 +1,7 @@
 <#
 Run report: per task agent, model, duration, outcome, independent check, and worker tokens/cost where the
-worker reports them (OpenCode JSON logs). Antigravity does not expose token counts; its time is shown.
+worker reports them: OpenCode JSON logs, Antigravity conversation metadata (fetched while Antigravity is running,
+then cached). Other CLI workers show n/a.
   -Out file.md   also save the report as Markdown
 #>
 param([string]$Root = (Get-Location).Path, [string]$Out)
@@ -10,8 +11,8 @@ $orch = Get-OrchDir $Root
 if (-not (Test-Path "$orch/tasks")) { 'No .orch/tasks in this project.'; return }
 $rows = foreach ($t in (Get-AllTasks $orch $cfg | Where-Object Meta)) {
   $res = Join-Path $orch "results/$($t.Id).md"
-  $end = if (Test-Path $res) { (Get-Item $res).LastWriteTime } else { Get-Date }
-  $tok = Get-LogTokens (Join-Path $orch "logs/$($t.Id).log")
+  $end = if (Test-Path $res) { (Get-Item $res).LastWriteTime } elseif ($t.State -eq 'dead') { Get-LastActivity $orch $t.Meta $cfg } else { Get-Date }
+  $tok = if ($t.Meta.conv) { Get-AgyTokens $orch $t.Meta $cfg } else { Get-LogTokens (Join-Path $orch "logs/$($t.Id).log") }
   $chk = Join-Path $orch "results/$($t.Id).check"
   $c = if (Test-Path $chk) { ((Get-Content $chk) -join ' ') -creplace 'CHECK: (\w+).*SCOPE: (\w+).*', '$1/$2' } else { '-' }
   [pscustomobject]@{ Task = $t.Id; Agent = $t.Agent; Model = $t.Model; Outcome = $t.State; Check = $c

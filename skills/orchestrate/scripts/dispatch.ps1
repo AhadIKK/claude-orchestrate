@@ -68,13 +68,21 @@ $body = (Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2 | 
 $rule = if ($ReadOnly) { 'This is a READ-ONLY task: do not create, edit or delete any file except your result file. If you are not allowed to write files at all, print the result block below as your final message instead.' }
         else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
 $limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
+# runtime isolation: a unique 10-port block and scratch folder per task (stable across retries)
+$portBase = if ($old -and $old.port_base) { [int]$old.port_base } else {
+  $used = @(Get-ChildItem "$orch/logs" -Filter '*.meta.json' -ErrorAction SilentlyContinue | ForEach-Object { [int](Get-Content $_.FullName -Raw | ConvertFrom-Json).port_base })
+  $pb = [int]$cfg.port_base_start; if (-not $pb) { $pb = 20000 }
+  while ($used -contains $pb) { $pb += 10 }; $pb }
+$tmp = Join-Path $orch "tmp/$Id"; New-Item -ItemType Directory -Force $tmp | Out-Null
+$env:ORCH_PORT_BASE = "$portBase"; $env:ORCH_TMP = $tmp; $env:ORCH_TASK_ID = $Id   # inherited by CLI workers
 $c = (Get-Content "$script:SkillDir/contract.md" -Raw).Replace('{AGENT}', $Agent).Replace('{ID}', $Id).
-     Replace('{WORKDIR}', $workdir.Replace('\', '/')).Replace('{ORCH}', $orch.Replace('\', '/')).Replace('{SCOPE_RULE}', $rule).Replace('{LIMIT}', $limit)
+     Replace('{WORKDIR}', $workdir.Replace('\', '/')).Replace('{ORCH}', $orch.Replace('\', '/')).Replace('{SCOPE_RULE}', $rule).Replace('{LIMIT}', $limit).
+     Replace('{PORTS}', "$portBase-$($portBase + 9)").Replace('{TMP}', $tmp.Replace('\', '/'))
 Set-Content $brief ($body.TrimEnd() + "`n" + $c) -Encoding utf8
 $prompt = "Read the task brief at $($brief.Replace('\', '/')) and carry it out completely, following its Worker contract section."
 
 $meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).ToString('o'); pid = $null; conv = $null
-  workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly
+  workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly; port_base = $portBase
   retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
 
 if ($Agent -eq 'agy') {

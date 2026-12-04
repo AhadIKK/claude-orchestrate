@@ -12,7 +12,9 @@
 | `CHECK: FAIL` but worker said done | The Done-when command failed when run independently. Write a fix brief quoting the CHECK line. |
 | `SCOPE: OUTSIDE scope` | A file changed outside the brief's scope. Could be the worker, you, or the user; inspect with `git diff -- <file>`. |
 | OpenCode exits without result | The fallback model is tried once (if configured). Check the model id and provider login (`opencode auth login`). |
-| Antigravity task never finishes | Check the `orch-<id>` conversation in Agent Manager; it may be waiting for a confirmation in the UI. |
+| Antigravity task never finishes | Check the `orch-<id>` conversation in Agent Manager; it may be waiting for a confirmation in the UI. `cancel.ps1` force-stops it. |
+| `cancel` says "stop message sent (force-stop unavailable)" | Your Antigravity version lacks the force-stop RPC; stop the conversation in Agent Manager. |
+| Two tasks' dev servers collide | Each task has its own port block (`ORCH_PORT_BASE` .. +9) and `ORCH_TMP`; make sure the brief's commands use them. |
 | `CONFLICT merging orch/<id>` | Merge was aborted; resolve with git manually or brief a fix task in the worktree. |
 | Optional CLI flags rejected | CLI versions differ; adjust `args` / `readonly_args` for that agent in your user config. |
 | macOS/Linux | Experimental: needs PowerShell 7 (`pwsh`). Set `agy_ls`, `agy_app` and `oc_exe` for your install paths. The SessionStart hook calls Windows PowerShell, so run `session-start.ps1` manually there. |

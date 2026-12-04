@@ -15,6 +15,7 @@
   "dead_minutes": 30,
   "max_retries": 1,
   "verify_timeout_sec": 300,
+  "port_base_start": 20000,
   "worktree_dir": "../{repo}.orch-worktrees",
   "ignore": [".git", ".orch", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "target"],
 

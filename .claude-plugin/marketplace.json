@@ -9,5 +9,8 @@
                         "source":  "./",
                         "description":  "Claude as advisor over Antigravity, OpenCode and other CLI agents running in parallel: independent checks, scope audit, worktrees, review panel, session handoff."
                     }
-                ]
+                ],
+    "metadata":  {
+                     "description":  "Claude Code plugin: Claude as advisor over Antigravity, OpenCode and other CLI coding agents running in parallel."
+                 }
 }

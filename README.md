@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.0-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.1-8a90a2">
 </p>
 
 <p align="center">
@@ -68,10 +68,12 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - **Read-only mode:** for research and reviews; enforced for OpenCode (plan agent), Codex and Claude CLI.
 
 **Reliability**
-- **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed or silent too long).
+- **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed, stopped without a result,`n  or silent too long). Antigravity status comes straight from its server, so a stopped conversation is caught within a minute.
 - **Auto-retry:** dead workers are re-dispatched once; OpenCode also falls back to a second model.
-- **Real cancel:** CLI workers are killed with their whole process tree; Antigravity is told to stop, and a
-  cancelled task can never be marked done by a straggler.
+- **Real cancel:** CLI workers are killed with their whole process tree and Antigravity conversations are force-stopped;
+  a cancelled task can never be marked done by a straggler.
+- **Runtime isolation:** every task gets its own 10-port block (`ORCH_PORT_BASE`) and scratch folder (`ORCH_TMP`),
+  so parallel workers don't fight over dev servers or test databases.
 
 **Isolation and review**
 - **Worktree mode:** `-Worktree` runs a task on its own branch in its own git worktree; `integrate` commits,
@@ -82,7 +84,7 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - **Session handoff:** a SessionStart hook shows the handoff notes, running workers and unverified results;
   it prints nothing in projects that don't use the plugin.
 - **Dashboard:** `status -Watch` gives a live table of every task.
-- **Run report:** time, outcome, check result and worker tokens/cost per task, so you can measure what you saved.
+- **Run report:** time, outcome, check result and worker tokens (OpenCode and Antigravity) per task, so you can measure what you saved.
 
 ## Install
 
@@ -169,8 +171,9 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
   worker that kept writing in the background, which is why cancel now uses a private server per worker.
 - Read-only mode is enforced by the tool for OpenCode, Codex and Claude CLI, and by contract plus the scope
   audit for Antigravity, Gemini CLI and Aider.
-- Antigravity is driven through its local `agentapi`. It isn't a documented public API and may change with app
-  updates. Its conversations appear in the Agent Manager as `orch-<task-id>`.
+- Antigravity is driven through its local `agentapi` and language-server RPCs (start, force-stop, status, usage).
+  These aren't documented public APIs and may change with app updates; each call degrades gracefully when it fails.
+  Conversations appear in the Agent Manager as `orch-<task-id>`.
 
 ## Roadmap
 
@@ -179,9 +182,10 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
 - [x] Worktree isolation and merge
 - [x] Review panel, dashboard, run report, preflight
 - [x] Pluggable extra workers (Codex, Gemini CLI, Aider, Claude CLI)
+- [x] Runtime isolation (per-task ports and scratch folders)
+- [x] Antigravity force-stop, live status and token counts
 - [ ] macOS and Linux tested end to end (scripts are PowerShell 7-ready; help with Antigravity paths welcome)
-- [ ] Runtime isolation for parallel tasks (ports, databases)
-- [ ] Token counts for Antigravity
+- [ ] Optional CLI workers verified against current Codex / Gemini CLI / Aider releases
 
 Issues and PRs are welcome. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 

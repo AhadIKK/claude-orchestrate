@@ -19,6 +19,9 @@ $check = 'CHECK: none (no `command` on the Done-when line)'
 $dw = Get-BriefField $brief 'Done[- ]when'
 $cmd = if ($dw -match '`([^`]+)`') { $Matches[1] }
 if ($cmd -and -not $NoRun) {
+  # same runtime environment the worker had
+  if ($meta.port_base) { $env:ORCH_PORT_BASE = "$($meta.port_base)" }
+  $env:ORCH_TMP = Join-Path $orch "tmp/$Id"; $env:ORCH_TASK_ID = $Id
   $ps1 = Join-Path $orch "logs/$Id.verify.ps1"
   $out = Join-Path $orch "logs/$Id.verify.out"
   @"

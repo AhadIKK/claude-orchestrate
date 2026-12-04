@@ -118,6 +118,21 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
     $o.State = if (-not (Test-ProcessAlive $meta.pid)) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' }
   } else {
     $o.State = if ($idle -ge $cfg.dead_minutes) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' }
+    if ($meta.conv) {
+      # Antigravity: ask the server. IDLE without a result = dead; RUNNING with no new steps for stall_minutes = stalled.
+      try {
+        $tr = Invoke-AgyRpc (Connect-Agy $cfg -NoStart) 'GetCascadeTrajectory' @{ cascadeId = $meta.conv }
+        $sf = Join-Path $orch "logs/$id.agystate.json"
+        $prev = if (Test-Path $sf) { Get-Content $sf -Raw | ConvertFrom-Json }
+        $steps = [int]$tr.numTotalSteps
+        if (-not $prev -or [int]$prev.steps -ne $steps) { $prev = [pscustomobject]@{ steps = $steps; since = (Get-Date).ToString('o') }; $prev | ConvertTo-Json | Set-Content $sf -Encoding utf8 }
+        $idle = ((Get-Date) - [datetime]$prev.since).TotalMinutes; $o.IdleMin = [int]$idle
+        $age = ((Get-Date) - [datetime]$meta.started).TotalMinutes
+        if ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE' -and $age -ge 1 -and -not (Test-Path $res)) { $o.State = 'dead' }
+        elseif ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE') { $o.State = 'running' }
+        else { $o.State = if ($idle -ge $cfg.dead_minutes) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' } }
+      } catch {}
+    }
   }
   [pscustomobject]$o
 }
@@ -185,10 +200,35 @@ function Connect-Agy($cfg, [switch]$NoStart) {
   $env:ANTIGRAVITY_LS_ADDRESS = "127.0.0.1:$($hub.httpPort)"
   $env:ANTIGRAVITY_CSRF_TOKEN = $hub.csrfToken
   $ls = X $cfg.agy_ls
-  if (Test-Path $ls) { return @{ Exe = $ls; Pre = @('agentapi') } }
+  $r = @{ Exe = $null; Pre = @(); Port = $hub.httpPort; Token = $hub.csrfToken }
+  if (Test-Path $ls) { $r.Exe = $ls; $r.Pre = @('agentapi'); return $r }
   $w = Get-ChildItem (X '~/.gemini/antigravity/bin') -Filter 'agentapi*' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-  if ($w) { return @{ Exe = $w; Pre = @() } }
+  if ($w) { $r.Exe = $w; return $r }
   throw 'Antigravity agentapi not found. Set agy_ls in ~/.claude/orchestrate.config.json.'
+}
+
+# Call an Antigravity language-server RPC (Connect protocol, JSON). Internal API: may change with app updates.
+function Invoke-AgyRpc($conn, [string]$method, [hashtable]$body) {
+  Invoke-RestMethod -Method Post -TimeoutSec 30 -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) `
+    -Uri "http://127.0.0.1:$($conn.Port)/exa.language_server_pb.LanguageServerService/$method" `
+    -Headers @{ 'x-antigravity-csrf-token' = $conn.Token; 'Connect-Protocol-Version' = '1' }
+}
+
+# Token usage of an Antigravity task, summed over its model calls. Cached in logs/<id>.tokens.json once fetched.
+function Get-AgyTokens([string]$orch, $meta, $cfg) {
+  $cache = Join-Path $orch "logs/$($meta.id).tokens.json"
+  if (Test-Path $cache) { return Get-Content $cache -Raw | ConvertFrom-Json }
+  $t = [ordered]@{ input = 0; output = 0; cache_read = 0; cost = 0.0; found = $false }
+  try {
+    $c = Connect-Agy $cfg -NoStart
+    $r = Invoke-AgyRpc $c 'GetCascadeTrajectoryGeneratorMetadata' @{ cascadeId = $meta.conv }
+    foreach ($g in @($r.generatorMetadata)) {
+      $u = $g.chatModel.usage; if (-not $u) { continue }
+      $t.input += [int64]$u.inputTokens; $t.output += [int64]$u.outputTokens; $t.cache_read += [int64]$u.cacheReadTokens; $t.found = $true
+    }
+  } catch { return [pscustomobject]$t }
+  if ($t.found -and (Test-Path (Join-Path $orch "results/$($meta.id).md"))) { $t | ConvertTo-Json | Set-Content $cache -Encoding utf8 }
+  [pscustomobject]$t
 }
 
 # Files changed in a directory since a time (git-aware; respects .gitignore and the ignore list).

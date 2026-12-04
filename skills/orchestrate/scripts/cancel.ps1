@@ -18,8 +18,13 @@ if ($meta.pid -and (Test-ProcessAlive $meta.pid)) {
 } elseif ($meta.conv) {
   try {
     $c = Connect-Agy $cfg -NoStart
-    & $c.Exe @($c.Pre) send-message $meta.conv "STOP. Task $Id was cancelled by the advisor. Make no further changes." 2>&1 | Out-Null
-    $note = 'stop message sent to Antigravity conversation (verify in Agent Manager)'
+    $r = $null
+    try { $r = Invoke-AgyRpc $c 'ForceStopCascadeTree' @{ conversationId = $meta.conv } } catch {}
+    if ($r -and (@($r.stoppedConversationIds) -contains $meta.conv)) { $note = 'Antigravity conversation force-stopped' }
+    else {   # older/newer app versions: fall back to asking the agent to stop
+      & $c.Exe @($c.Pre) send-message $meta.conv "STOP. Task $Id was cancelled by the advisor. Make no further changes." 2>&1 | Out-Null
+      $note = 'stop message sent to Antigravity conversation (force-stop unavailable; verify in Agent Manager)'
+    }
   } catch { $note = "could not reach Antigravity ($($_.Exception.Message)); stop it in Agent Manager" }
 } else { $note = 'worker was not running' }
 @"
