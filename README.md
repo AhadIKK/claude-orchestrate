@@ -68,7 +68,8 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - **Read-only mode:** for research and reviews; enforced for OpenCode (plan agent), Codex and Claude CLI.
 
 **Reliability**
-- **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed, stopped without a result,`n  or silent too long). Antigravity status comes straight from its server, so a stopped conversation is caught within a minute.
+- **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed, stopped without a result,
+  or silent too long). Antigravity status comes straight from its server, so a stopped conversation is caught within a minute.
 - **Auto-retry:** dead workers are re-dispatched once; OpenCode also falls back to a second model.
 - **Real cancel:** CLI workers are killed with their whole process tree and Antigravity conversations are force-stopped;
   a cancelled task can never be marked done by a straggler.
@@ -175,17 +176,50 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
   These aren't documented public APIs and may change with app updates; each call degrades gracefully when it fails.
   Conversations appear in the Agent Manager as `orch-<task-id>`.
 
-## Roadmap
+## Known limitations
 
-- [x] Independent verification and scope audit
-- [x] Liveness, auto-retry and real cancel
-- [x] Worktree isolation and merge
-- [x] Review panel, dashboard, run report, preflight
-- [x] Pluggable extra workers (Codex, Gemini CLI, Aider, Claude CLI)
-- [x] Runtime isolation (per-task ports and scratch folders)
-- [x] Antigravity force-stop, live status and token counts
-- [ ] macOS and Linux tested end to end (scripts are PowerShell 7-ready; help with Antigravity paths welcome)
-- [ ] Optional CLI workers verified against current Codex / Gemini CLI / Aider releases
+Being upfront about what it can't do yet:
+
+- **Windows only, in practice.** The scripts are written for PowerShell 7 but have only been tested on Windows
+  PowerShell 5.1. On macOS/Linux the Antigravity install paths are unknown and the SessionStart hook calls
+  `powershell`, which doesn't exist there.
+- **Optional workers are untested.** The Codex CLI, Gemini CLI, Aider and Claude CLI entries are educated guesses
+  at their flags.
+- **Antigravity relies on undocumented internals.** Dispatch, force-stop, status and token counts use its local
+  `agentapi` and language-server RPCs. An app update can break any of them; each one degrades gracefully, but
+  you may lose cancel or token counts until it's patched.
+- **Read-only isn't enforced for every agent.** Antigravity, Gemini CLI and Aider only follow it by contract;
+  the scope audit catches violations after the fact, not before.
+- **No sandbox.** Workers run with auto-approval on your machine. Worktrees limit the blast radius on files,
+  not on commands.
+- **Verification is only as good as the brief.** If a `Done-when` command is weak, a wrong result can still pass.
+- **No cost in dollars for Antigravity.** Token counts are reported, but it runs on a subscription, so there is
+  no per-call price to show.
+- **Planning is manual.** Claude decides the split and routing each time from the skill's rules; there is no
+  learned routing based on past results.
+
+## Future scope
+
+Good places to contribute, roughly in order of value:
+
+- [ ] **macOS and Linux support:** find Antigravity's `language_server` and daemon paths, make the hook call
+  `pwsh`, and run the test flow end to end.
+- [ ] **Verify the optional CLI workers** against current Codex, Gemini CLI and Aider releases, and add more
+  (Cursor CLI, Qwen Code, Goose).
+- [ ] **Automated test suite:** a mock worker so dispatch, wait, verify, cancel and integrate can run in CI
+  without any real agent.
+- [ ] **Smarter routing:** use `events.jsonl` history (pass rate, time and tokens per agent and model) to pick
+  the worker for each kind of task.
+- [ ] **Task dependencies:** `Depends-on:` in briefs so a task starts automatically when its inputs are verified.
+- [ ] **Real sandboxing:** optional container or VM mode for workers, so auto-approval can't touch the host.
+- [ ] **Antigravity read-only enforcement** through its own permission settings, if the app exposes them.
+- [ ] **Budget limits:** stop or downgrade a worker once it passes a token or time budget.
+- [ ] **A web dashboard** on top of `events.jsonl`, for runs with many workers.
+- [ ] **Other advisors:** let Codex or Gemini CLI play the advisor role with the same `.orch/` protocol.
+
+Already done: independent verification and scope audit, liveness with auto-retry and real cancel, worktree
+isolation and merge, review panel, dashboard, run report, preflight, per-task ports and scratch folders, and
+Antigravity force-stop, live status and token counts.
 
 Issues and PRs are welcome. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
