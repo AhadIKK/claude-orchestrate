@@ -1,0 +1,38 @@
+﻿<!DOCTYPE html><html class="tall"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+body{padding:56px 70px;position:relative}
+h2{font-size:40px;font-weight:700;letter-spacing:-.01em}
+.sub{font-size:20px;color:#9aa1b3;margin-top:8px}
+.box{position:absolute;padding:20px 24px}
+.box .r{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:#8a90a2}
+.box .nm{font-size:28px;font-weight:650;margin-top:4px}
+.box .d{font-size:17px;color:#9aa1b3;margin-top:6px;line-height:1.45}
+.f{position:absolute;font-size:16px;padding:7px 12px;border-radius:8px;background:#121620;border:1px dashed #333a4b;color:#c3c8d6;white-space:nowrap}
+.foot{position:absolute;left:110px;right:110px;bottom:46px;display:flex;justify-content:space-between}
+svg{position:absolute;inset:0}
+</style></head><body>
+<h2>How a run works</h2>
+<div class="sub">Plain files in <span class="mono">.orch/</span>. No servers, no glue code, no shared chat.</div>
+<svg width="1280" height="720"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7290"/></marker></defs>
+ <g stroke="#6b7290" stroke-width="2" fill="none" marker-end="url(#a)">
+  <path d="M470 255 C 330 265, 240 330, 230 420"/>
+  <path d="M810 255 C 950 265, 1040 330, 1050 420"/>
+  <path d="M420 430 C 450 380, 520 360, 560 345" stroke-dasharray="6 6"/>
+  <path d="M860 430 C 830 380, 760 360, 720 345" stroke-dasharray="6 6"/>
+ </g>
+ <path d="M440 530 L840 530" stroke="#7a6a3a" stroke-width="2" stroke-dasharray="3 5" fill="none"/>
+</svg>
+<div class="card box" style="left:470px;top:180px;width:340px;border-color:#5a3a2e">
+ <div class="r mono">advisor</div><div class="nm c">Claude</div>
+ <div class="d">splits work by file scope, writes briefs, reviews diffs, integrates</div></div>
+<div class="card box" style="left:110px;top:430px;width:330px;border-color:#26406e">
+ <div class="r mono">worker</div><div class="nm g">Antigravity</div><div class="d">Gemini · UI, research, large reads</div></div>
+<div class="card box" style="left:840px;top:430px;width:330px;border-color:#1f5a45">
+ <div class="r mono">worker</div><div class="nm o">OpenCode</div><div class="d">any model · backend, tests, refactors</div></div>
+<div class="f mono" style="left:200px;top:280px">tasks/a.md</div>
+<div class="f mono" style="left:965px;top:280px">tasks/b.md</div>
+<div class="f mono" style="left:410px;top:368px">results/a.md</div>
+<div class="f mono" style="left:752px;top:368px">results/b.md</div>
+<div class="f mono" style="left:578px;top:512px;background:#1a1710;border-color:#5c4f2a;color:#f1c76b">messages.md</div>
+<div class="foot"><span class="pill mono">scope guard · no two workers on one file</span><span class="pill mono">HANDOFF.md → next session resumes</span></div>
+</body></html>

@@ -47,8 +47,8 @@ Models/paths: `config.json` next to this file, overridden by `~\.claude\orchestr
 | Antigravity (`agy`, Gemini pro) | OpenCode (`oc`, Go models) | You (Opus) |
 |---|---|---|
 | Frontend/UI, web research, reading large codebases and summarising, browser-based testing, docs | Backend logic, tests, refactors, bulk mechanical edits, scripts, CLI tooling, code review | Architecture, interface contracts, tricky debugging, security-sensitive code, final review |
-Models: agy = Gemini 4 Hydrogen (`-Model cheap` = Gemini 3.8 Flash for light tasks); oc = DeepSeek v4.1 Flash,
-auto-retrying once on GLM 5.4 if it ends without a result. Use `-Model cheap` for trivial tasks (renames,
+Models come from config.json (main, cheap, and an OpenCode fallback that is retried once if the main model
+ends without a result); any OpenCode provider/model and any Antigravity tier or catalog id works. Use `-Model cheap` for trivial tasks (renames,
 formatting, summaries). Balance load across both workers.
 
 ## Coordination between workers

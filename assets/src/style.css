@@ -1,0 +1,10 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+html.tall,html.tall body{height:720px}
+body{background:#0b0d12;color:#e8eaf0;font-family:"Segoe UI",system-ui,sans-serif;
+  background-image:radial-gradient(900px 500px at 15% 0%,rgba(217,119,87,.16),transparent 60%),
+  radial-gradient(800px 500px at 100% 100%,rgba(76,141,246,.13),transparent 60%);}
+.mono{font-family:"Cascadia Code","Cascadia Mono",Consolas,monospace}
+.c{color:#e8936f}.g{color:#7aa7ff}.o{color:#5fd3a5}.dim{color:#8a90a2}.y{color:#f1c76b}
+.card{background:rgba(20,23,31,.92);border:1px solid #262b38;border-radius:16px}
+.pill{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid #2c3242;background:#141821;font-size:18px;color:#b9bfce}

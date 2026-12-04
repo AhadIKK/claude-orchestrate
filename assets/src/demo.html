@@ -1,0 +1,30 @@
+﻿<!DOCTYPE html><html class="tall"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+body{--h:720px;padding:48px 64px}
+.win{height:100%;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:9px;padding:14px 18px;border-bottom:1px solid #262b38}
+.dot{width:13px;height:13px;border-radius:50%;background:#3a3f4d}
+.bar .ttl{margin-left:12px;font-size:15px;color:#8a90a2}
+pre{padding:22px 26px;font-size:17.5px;line-height:1.55;white-space:pre-wrap}
+</style></head><body>
+<div class="card win">
+<div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="ttl mono">PowerShell · three tasks, two agents, one run</span></div>
+<pre class="mono"><span class="dim">PS&gt;</span> dispatch.ps1 -Agent <span class="o">oc</span>  -Id m1
+DISPATCHED <span class="o">oc</span> m1 opencode-go/deepseek-v4.1-flash <span class="dim">(fallback opencode-go/glm-5.4)</span>
+<span class="dim">PS&gt;</span> dispatch.ps1 -Agent <span class="g">agy</span> -Id m2
+DISPATCHED <span class="g">agy</span> m2 gemini-4-hydrogen-tiered-high
+<span class="dim">PS&gt;</span> dispatch.ps1 -Agent <span class="g">agy</span> -Id m3 -Model cheap
+DISPATCHED <span class="g">agy</span> m3 gemini-3.8-flash-tiered
+<span class="dim">PS&gt;</span> wait.ps1 -Ids m1,m2,m3
+<span class="c">== m1</span>
+STATUS: <span class="o">done</span>
+SUMMARY: Created mul.py with mul(a, b) returning a * b, plus a __main__ block printing mul(3, 4).
+VERIFY: `python mul.py` printed 12
+<span class="c">== m2</span>
+STATUS: <span class="o">done</span>   FILES: README.md
+<span class="c">== m3</span>
+STATUS: <span class="o">done</span>   FILES: CHANGELOG.md
+<span class="dim">-- recent messages:</span>
+<span class="y">[oc/m1]</span> mul.py created and verified (python mul.py -&gt; 12)
+<span class="y">[agy/m3]</span> CHANGELOG.md created with line '- added mul.py'</pre>
+</div></body></html>
