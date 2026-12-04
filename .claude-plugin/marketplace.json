@@ -1,11 +1,13 @@
 {
-  "name": "claude-orchestrate",
-  "owner": { "name": "AhadIKK" },
-  "plugins": [
-    {
-      "name": "orchestrate",
-      "source": "./",
-      "description": "Claude as advisor over Antigravity + OpenCode worker agents running in parallel, with scope guards and session handoff."
-    }
-  ]
+    "name":  "claude-orchestrate",
+    "owner":  {
+                  "name":  "AhadIKK"
+              },
+    "plugins":  [
+                    {
+                        "name":  "orchestrate",
+                        "source":  "./",
+                        "description":  "Claude as advisor over Antigravity, OpenCode and other CLI agents running in parallel: independent checks, scope audit, worktrees, review panel, session handoff."
+                    }
+                ]
 }

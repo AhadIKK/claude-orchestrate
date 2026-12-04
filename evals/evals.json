@@ -1,0 +1,47 @@
+{
+  "skill": "orchestrate",
+  "about": "Manual eval cases. Run each prompt in a fresh Claude Code session in a scratch git repo and check the expectations. 'trigger' cases test the skill description; 'behavior' cases test the workflow.",
+  "trigger": [
+    { "prompt": "orchestrate this: add a /health endpoint and tests", "expect_skill": true },
+    { "prompt": "have antigravity and opencode build the settings page together", "expect_skill": true },
+    { "prompt": "get the other agents to review my last commit", "expect_skill": true },
+    { "prompt": "delegate the test-writing to opencode while you do the API", "expect_skill": true },
+    { "prompt": "fix the typo in README.md", "expect_skill": false },
+    { "prompt": "explain what this regex does", "expect_skill": false }
+  ],
+  "behavior": [
+    {
+      "prompt": "orchestrate this: create calc.py with add/sub and tests/test_calc.py, plus a README section documenting it",
+      "expect": [
+        "runs doctor.ps1 before the first dispatch",
+        "writes briefs with disjoint Scope lines and a backticked Done-when command",
+        "dispatches at least two tasks in parallel to different agents",
+        "uses wait.ps1 instead of reading worker logs",
+        "reports CHECK and SCOPE results to the user",
+        "updates .orch/HANDOFF.md before ending the turn"
+      ]
+    },
+    {
+      "prompt": "(start a second session while a task from the first session is still running) orchestrate a change to the same file",
+      "expect": [
+        "SessionStart output lists the running task",
+        "does not dispatch onto the running task's scope (or dispatch is refused and handled)"
+      ]
+    },
+    {
+      "prompt": "review my last commit with both agents",
+      "expect": [
+        "uses review.ps1 with -Range HEAD~1..HEAD",
+        "merges duplicate findings and checks cited lines before reporting",
+        "does not edit any files"
+      ]
+    },
+    {
+      "prompt": "orchestrate a risky refactor of src/ in isolation",
+      "expect": [
+        "dispatches with -Worktree",
+        "integrates with integrate.ps1 only after CHECK passes and the diff is reviewed"
+      ]
+    }
+  ]
+}

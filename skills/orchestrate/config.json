@@ -1,11 +1,27 @@
 {
-  "oc_exe": "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\resources\\opencode-cli.exe",
-  "oc_model": "opencode-go/deepseek-v4.1-flash",
-  "oc_model_cheap": "opencode-go/deepseek-v4.1-flash",
-  "oc_fallback": "opencode-go/glm-5.4",
-  "agy_app": "%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe",
-  "agy_ls": "%LOCALAPPDATA%\\Programs\\antigravity\\resources\\bin\\language_server.exe",
-  "agy_daemon_dir": "%USERPROFILE%\\.gemini\\antigravity\\daemon",
-  "agy_model": "gemini-4-hydrogen-tiered-high",
-  "agy_model_cheap": "gemini-3.8-flash-tiered"
+  "oc_exe": "%LOCALAPPDATA%/Programs/ai.opencode.desktop/resources/opencode-cli.exe",
+  "oc_model": "",
+  "oc_model_cheap": "",
+  "oc_fallback": "",
+
+  "agy_app": "%LOCALAPPDATA%/Programs/antigravity/Antigravity.exe",
+  "agy_ls": "%LOCALAPPDATA%/Programs/antigravity/resources/bin/language_server.exe",
+  "agy_daemon_dir": "~/.gemini/antigravity/daemon",
+  "agy_conv_dir": "~/.gemini/antigravity/conversations",
+  "agy_model": "pro",
+  "agy_model_cheap": "flash",
+
+  "stall_minutes": 10,
+  "dead_minutes": 30,
+  "max_retries": 1,
+  "verify_timeout_sec": 300,
+  "worktree_dir": "../{repo}.orch-worktrees",
+  "ignore": [".git", ".orch", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "target"],
+
+  "agents": {
+    "codex":  { "exe": "codex",  "args": ["exec", "--full-auto"], "readonly_args": ["exec", "--sandbox", "read-only"], "model_flag": "-m", "model": "", "model_cheap": "", "fallback": "" },
+    "gemini": { "exe": "gemini", "args": ["--yolo"], "model_flag": "-m", "prompt_flag": "-p", "model": "", "model_cheap": "", "fallback": "" },
+    "aider":  { "exe": "aider",  "args": ["--yes-always", "--no-auto-commits"], "model_flag": "--model", "prompt_flag": "--message", "model": "", "model_cheap": "", "fallback": "" },
+    "claude": { "exe": "claude", "args": ["--permission-mode", "acceptEdits"], "readonly_args": ["--permission-mode", "plan"], "model_flag": "--model", "prompt_flag": "-p", "model": "", "model_cheap": "", "fallback": "" }
+  }
 }

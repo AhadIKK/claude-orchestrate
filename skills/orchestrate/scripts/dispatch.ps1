@@ -1,105 +1,135 @@
 <#
 Dispatch a task brief to a worker agent (non-blocking).
-  -Agent agy|oc      Antigravity or OpenCode
-  -Id    <task-id>   brief must exist at <Root>\.orch\tasks\<Id>.md
-  -Model <name>      optional; "cheap" picks the cheap model from config.json
-  -Root  <dir>       project root (default: current dir)
-Prints one line: DISPATCHED <agent> <id> <model> <handle>
+  -Agent    agy | oc | any key under "agents" in config.json (codex, gemini, aider, claude, ...)
+  -Id       task id; the brief must exist at <Root>/.orch/tasks/<Id>.md
+  -Model    "" (agent default) | cheap | <model id>
+  -Worktree run in an isolated git worktree on branch orch/<Id> (merge later with integrate.ps1)
+  -ReadOnly worker must not edit files (enforced for oc/codex/claude, contract-only for others)
+  -Force    skip the running-task and scope-overlap guards
+Prints: DISPATCHED <agent> <id> <model> <handle>
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('agy','oc')][string]$Agent,
+  [Parameter(Mandatory)][string]$Agent,
   [Parameter(Mandatory)][string]$Id,
   [string]$Model = '',
   [string]$Root = (Get-Location).Path,
-  [switch]$Force   # dispatch even if a running task (maybe from another session) owns overlapping files
+  [switch]$Worktree,
+  [switch]$ReadOnly,
+  [switch]$Force,
+  [switch]$Retry
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\orch-lib.ps1"
-$skill = Split-Path $PSScriptRoot -Parent
-$cfg = Get-Content "$skill\config.json" -Raw | ConvertFrom-Json
-$userCfg = Join-Path $HOME '.claude\orchestrate.config.json'   # user overrides survive plugin updates
-if (Test-Path $userCfg) {
-  (Get-Content $userCfg -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
-    $cfg | Add-Member -NotePropertyName $_.Name -NotePropertyValue $_.Value -Force }
-}
-function X([string]$p) { [Environment]::ExpandEnvironmentVariables($p) }
-
+. "$PSScriptRoot/lib.ps1"
+$cfg = Get-OrchConfig
 $Root = (Resolve-Path $Root).Path
 $orch = Join-Path $Root '.orch'
-foreach ($d in 'tasks','results','logs') { New-Item -ItemType Directory -Force (Join-Path $orch $d) | Out-Null }
-foreach ($f in 'board.md','messages.md') { $p = Join-Path $orch $f; if (-not (Test-Path $p)) { Set-Content $p "# $f`n" -Encoding utf8 } }
+Initialize-Orch $orch
 
-$brief = Join-Path $orch "tasks\$Id.md"
+$brief = Join-Path $orch "tasks/$Id.md"
 if (-not (Test-Path $brief)) { throw "Brief not found: $brief" }
-$result = Join-Path $orch "results\$Id.md"
+$result = Join-Path $orch "results/$Id.md"
+$old = Get-Meta $orch $Id
 
-# Guard against interfering with work still running (this session or an earlier one).
+# ---- guards: never interfere with work that is still running (this session or an earlier one) ----
+$scope = if ($ReadOnly) { @('(read-only)') } else { @(Get-Scope $brief) }
 if (-not $Force) {
-  $running = @(Get-RunningTasks $orch)
-  if ($running | Where-Object Id -eq $Id) { throw "Task '$Id' is still running. Wait for it, pick a new id, or use -Force." }
-  $mine = @(Get-Scope $brief)
-  if (-not $mine.Count) { throw "Brief has no 'Scope:' line; add one so file ownership can be checked." }
-  foreach ($t in $running) {
-    $hit = Test-ScopeOverlap $mine $t.Scope
-    if ($hit) { throw "Scope conflict with running task '$($t.Id)' ($($t.Agent), since $($t.Since)): $hit. Wait for it or use -Force." }
+  $active = @(Get-ActiveTasks $orch $cfg)
+  if ($active | Where-Object Id -eq $Id) { throw "Task '$Id' is still running. Wait, cancel it (cancel.ps1), or pick a new id." }
+  if (-not $scope.Count) { throw "Brief has no 'Scope:' line. Add one (files/folders the worker may edit), or use -ReadOnly." }
+  if (-not $Worktree) {
+    foreach ($t in $active) {
+      $hit = Test-ScopeOverlap $scope $t.Scope
+      if ($hit) { throw "Scope conflict with running task '$($t.Id)' ($($t.Agent), idle $($t.IdleMin)m): $hit. Wait, use -Worktree, or -Force." }
+    }
   }
 }
-if (Test-Path $result) { Remove-Item $result -Force }
-$handoff = Join-Path $orch 'HANDOFF.md'
-if (-not (Test-Path $handoff)) { Copy-Item "$skill\handoff-template.md" $handoff }
+foreach ($f in $result, "$orch/results/$Id.check", "$orch/logs/$Id.cancelled") { if (Test-Path $f) { Remove-Item $f -Force } }
 
-# Append the worker contract once (keeps briefs short).
-$body = Get-Content $brief -Raw
-if ($body -notmatch 'Worker contract \(mandatory\)') {
-  $c = (Get-Content "$skill\contract.md" -Raw).Replace('{AGENT}', $Agent).Replace('{ID}', $Id).Replace('{ROOT}', $Root)
-  Set-Content $brief ($body.TrimEnd() + "`n" + $c) -Encoding utf8
-}
-$prompt = "Read the task brief at $brief and carry it out completely, following its Worker contract section."
-
-if ($Agent -eq 'oc') {
-  if (-not $Model) { $Model = $cfg.oc_model } elseif ($Model -eq 'cheap') { $Model = $cfg.oc_model_cheap }
-  $exe = X $cfg.oc_exe
-  if (-not (Test-Path $exe)) {
-    $c = Get-Command opencode-cli, opencode -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $c) { throw "OpenCode CLI not found. Set oc_exe in config.json or put 'opencode' on PATH." }
-    $exe = $c.Source
+# ---- work directory (shared tree or isolated worktree) ----
+$workdir = $Root; $branch = $null
+if ($Worktree) {
+  if (-not (Test-GitRepo $Root)) { throw '-Worktree needs a git repository with at least one commit.' }
+  $repo = Split-Path $Root -Leaf
+  $wtBase = X ($cfg.worktree_dir.Replace('{repo}', $repo))
+  if (-not [IO.Path]::IsPathRooted($wtBase)) { $wtBase = Join-Path $Root $wtBase }
+  $workdir = [IO.Path]::GetFullPath((Join-Path $wtBase $Id))
+  $branch = "orch/$Id"
+  if (-not (Test-Path $workdir)) {
+    $dirty = git -C $Root status --porcelain 2>$null | Where-Object { $_ -notmatch '\.orch/' }
+    if ($dirty) { Write-Warning "Uncommitted changes in $Root are NOT in the worktree. Commit first if the worker needs them." }
+    git -C $Root worktree add -q -b $branch $workdir HEAD 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { git -C $Root worktree add -q $workdir $branch 2>&1 | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $workdir" }
   }
-  $log = Join-Path $orch "logs\$Id.log"
+}
+
+# ---- (re)write the worker contract onto the brief ----
+$body = (Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2 | Select-Object -First 1
+$rule = if ($ReadOnly) { 'This is a READ-ONLY task: do not create, edit or delete any file except your result file. If you are not allowed to write files at all, print the result block below as your final message instead.' }
+        else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
+$limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
+$c = (Get-Content "$script:SkillDir/contract.md" -Raw).Replace('{AGENT}', $Agent).Replace('{ID}', $Id).
+     Replace('{WORKDIR}', $workdir.Replace('\', '/')).Replace('{ORCH}', $orch.Replace('\', '/')).Replace('{SCOPE_RULE}', $rule).Replace('{LIMIT}', $limit)
+Set-Content $brief ($body.TrimEnd() + "`n" + $c) -Encoding utf8
+$prompt = "Read the task brief at $($brief.Replace('\', '/')) and carry it out completely, following its Worker contract section."
+
+$meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).ToString('o'); pid = $null; conv = $null
+  workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly
+  retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
+
+if ($Agent -eq 'agy') {
+  # ---------------- Antigravity (local agentapi) ----------------
+  if (-not $Model) { $Model = $cfg.agy_model } elseif ($Model -eq 'cheap') { $Model = $cfg.agy_model_cheap }
+  $c = Connect-Agy $cfg; $ls = $c.Exe; $pre = $c.Pre
+  $out = & $ls @pre new-conversation "--model=$Model" "--title=orch-$Id" $prompt 2>&1 | Out-String
+  if ($out -match 'no available model') {
+    $tier = if ($Model -eq $cfg.agy_model_cheap -or $Model -match 'flash') { 'flash' } else { 'pro' }
+    $Model = $tier
+    $out = & $ls @pre new-conversation "--model=$tier" "--title=orch-$Id" $prompt 2>&1 | Out-String
+  }
+  $m = [regex]::Match($out, '"conversationId":\s*"([^"]+)"')
+  if (-not $m.Success) { throw "Antigravity dispatch failed: $out" }
+  $meta.conv = $m.Groups[1].Value; $meta.model = $Model
+  $handle = "conv=$($meta.conv)"
+}
+else {
+  # ---------------- CLI agents (OpenCode or any configured CLI) ----------------
+  if ($Agent -eq 'oc') {
+    # --standalone: private server that dies with the worker, so cancel really stops it
+    $def = [pscustomobject]@{ exe = $cfg.oc_exe; args = @('run', '--standalone', '--auto', '--format', 'json')
+      readonly_args = @('run', '--standalone', '--auto', '--format', 'json', '--agent', 'plan'); model_flag = '-m'; prompt_flag = $null
+      model = $cfg.oc_model; model_cheap = $cfg.oc_model_cheap; fallback = $cfg.oc_fallback }
+    $alt = 'opencode-cli', 'opencode'
+  } else {
+    $def = $cfg.agents.$Agent
+    if (-not $def) { throw "Unknown agent '$Agent'. Use agy, oc, or one of: $(($cfg.agents.PSObject.Properties.Name) -join ', ')" }
+    $alt = @($def.exe)
+  }
+  $exe = X $def.exe
+  if (-not ($exe -and (Test-Path $exe))) {
+    $cmd = Get-Command $alt -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd) { throw "'$Agent' CLI not found (tried $($alt -join ', ')). Install it or set its exe in ~/.claude/orchestrate.config.json." }
+    $exe = $cmd.Source
+  }
+  if (-not $Model) { $Model = $def.model } elseif ($Model -eq 'cheap') { $Model = if ($def.model_cheap) { $def.model_cheap } else { $def.model } }
+  $models = @($Model)
+  if ($def.fallback -and $def.fallback -ne $Model) { $models += $def.fallback }
+  $args0 = if ($ReadOnly -and $def.readonly_args) { $def.readonly_args } else { $def.args }
+  if ($ReadOnly -and -not $def.readonly_args) { Write-Warning "$Agent has no enforced read-only mode; relying on the contract." }
+  $log = Join-Path $orch "logs/$Id.log"
   if (Test-Path $log) { Remove-Item $log -Force }
-  $argline = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\oc-run.ps1`" -Exe `"$exe`" -Model `"$Model`" " +
-             "-Fallback `"$($cfg.oc_fallback)`" -Id `"$Id`" -Prompt `"$prompt`" -Result `"$result`" -Log `"$log`""
-  $p = Start-Process powershell.exe -ArgumentList $argline -WorkingDirectory $Root -WindowStyle Hidden -PassThru
-  Set-Content (Join-Path $orch "logs\$Id.pid") $p.Id
-  "DISPATCHED oc $Id $Model (fallback $($cfg.oc_fallback)) pid=$($p.Id)"
-  return
+  $job = [ordered]@{ exe = $exe; args = @($args0); model_flag = $def.model_flag; models = $models
+    prompt_flag = $def.prompt_flag; prompt = $prompt; result = $result; log = $log; orch = $orch; id = $Id }
+  $jobFile = Join-Path $orch "logs/$Id.job.json"
+  $job | ConvertTo-Json -Depth 4 | Set-Content $jobFile -Encoding utf8
+  $sp = @{ FilePath = $script:PsExe; WorkingDirectory = $workdir; PassThru = $true
+    ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/run-worker.ps1`" -Job `"$jobFile`"" }
+  if ($script:OnWindows) { $sp.WindowStyle = 'Hidden' }
+  $p = Start-Process @sp
+  $meta.pid = $p.Id; $meta.model = if ($Model) { $Model } else { '(agent default)' }
+  $handle = "pid=$($p.Id)" + $(if ($models.Count -gt 1) { " fallback=$($models[1])" } else { '' })
 }
 
-# --- Antigravity ---
-if (-not $Model) { $Model = $cfg.agy_model } elseif ($Model -eq 'cheap') { $Model = $cfg.agy_model_cheap }
-$daemon = X $cfg.agy_daemon_dir
-function Get-Hub {
-  Get-ChildItem $daemon -Filter 'hub_*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object {
-    $j = Get-Content $_.FullName -Raw | ConvertFrom-Json
-    if (Get-Process -Id $j.pid -ErrorAction SilentlyContinue) { return $j }
-  } | Select-Object -First 1
-}
-$hub = Get-Hub
-if (-not $hub) {
-  Start-Process (X $cfg.agy_app) | Out-Null
-  for ($i = 0; $i -lt 45 -and -not $hub; $i++) { Start-Sleep 2; $hub = Get-Hub }
-  if (-not $hub) { throw 'Antigravity language server did not start (is the app signed in?)' }
-}
-$env:ANTIGRAVITY_LS_ADDRESS = "127.0.0.1:$($hub.httpPort)"
-$env:ANTIGRAVITY_CSRF_TOKEN = $hub.csrfToken
-$ls = X $cfg.agy_ls
-if (-not (Test-Path $ls)) { throw "Antigravity language server not found at $ls. Set agy_ls in config.json." }
-$out = & $ls agentapi new-conversation "--model=$Model" "--title=orch-$Id" $prompt 2>&1 | Out-String
-if ($out -match 'no available model') {   # model id not in this account's catalog: fall back to a tier alias
-  $tier = if ($Model -eq $cfg.agy_model_cheap -or $Model -match 'flash') { 'flash' } else { 'pro' }
-  $Model = "$tier (fallback)"
-  $out = & $ls agentapi new-conversation "--model=$tier" "--title=orch-$Id" $prompt 2>&1 | Out-String
-}
-$m = [regex]::Match($out, '"conversationId":\s*"([^"]+)"')
-if (-not $m.Success) { throw "Antigravity dispatch failed: $out" }
-Set-Content (Join-Path $orch "logs\$Id.agy") $m.Groups[1].Value
-"DISPATCHED agy $Id $Model conv=$($m.Groups[1].Value)"
+Save-Meta $orch ([pscustomobject]$meta)
+Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
+"DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' })

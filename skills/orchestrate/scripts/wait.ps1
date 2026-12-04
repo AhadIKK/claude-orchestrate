@@ -1,38 +1,71 @@
 <#
-Wait for task results; prints only the compact result header of each.
-  -Ids a,b,c     task ids (default: every brief without a result yet)
-  -Timeout <s>   seconds to wait (0 = just report status now). Default 900.
-  -Any           return as soon as ONE task finishes (lets the advisor react early)
-  -Root <dir>
+Wait for tasks and print one compact block per finished task: result header + independent CHECK/SCOPE lines.
+  -Ids a,b     task ids (default: every task still running, or finished but not yet checked)
+  -Timeout s   seconds to wait (0 = report current state only). Default 900.
+  -Any         return as soon as one task finishes, dies or stalls (lets the advisor react early)
+  -NoRetry     don't auto re-dispatch dead workers
+Dead workers (crashed, or silent longer than dead_minutes) are re-dispatched up to max_retries times.
 #>
-param([string[]]$Ids, [int]$Timeout = 900, [switch]$Any, [string]$Root = (Get-Location).Path)
-$orch = Join-Path (Resolve-Path $Root).Path '.orch'
+param([string[]]$Ids, [int]$Timeout = 900, [switch]$Any, [switch]$NoRetry, [string]$Root = (Get-Location).Path)
+. "$PSScriptRoot/lib.ps1"
+$cfg = Get-OrchConfig
+$Root = (Resolve-Path $Root).Path
+$orch = Join-Path $Root '.orch'
+if (-not (Test-Path "$orch/tasks")) { 'No .orch/tasks in this project.'; return }
 if (-not $Ids) {
-  $Ids = Get-ChildItem "$orch\tasks" -Filter *.md | ForEach-Object { $_.BaseName } |
-         Where-Object { -not (Test-Path "$orch\results\$_.md") }
+  $Ids = Get-AllTasks $orch $cfg | Where-Object {
+    $_.State -in 'running', 'stalled', 'dead' -or ($_.Meta -and $_.State -ne 'cancelled' -and -not (Test-Path "$orch/results/$($_.Id).check"))
+  } | ForEach-Object Id
 }
-$Ids = $Ids | ForEach-Object { $_ -split ',' } | Where-Object { $_ }
+$Ids = @($Ids | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if (-not $Ids.Count) { 'Nothing to wait for.'; return }
+
+function Show-Result([string]$id, $st) {
+  $res = Join-Path $orch "results/$id.md"
+  "== $id [$($st.Agent) $($st.Model)] $($st.State.ToUpper())"
+  Get-Content $res -TotalCount 40 | Where-Object { $_ -match '^(SUMMARY|FILES|NOTES):' -and $_ -notmatch '^NOTES:\s*none\s*$' } |
+    ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0, 600) + '...' } else { $_ } }
+  if ($st.State -ne 'cancelled') {
+    $chk = Join-Path $orch "results/$id.check"
+    if (-not (Test-Path $chk)) { & "$PSScriptRoot/verify.ps1" -Id $id -Root $Root } else { Get-Content $chk }
+  }
+}
+
 $deadline = (Get-Date).AddSeconds($Timeout)
-$reported = @{}
-do {
+$done = @{}; $warned = @{}; $events = 0
+while ($true) {
   foreach ($id in $Ids) {
-    if ($reported[$id]) { continue }
-    $res = "$orch\results\$id.md"
-    if (Test-Path $res) {
-      Start-Sleep -Milliseconds 500
-      "== $id"; (Get-Content $res -TotalCount 12) -join "`n"; $reported[$id] = 1; continue
-    }
-    $pidf = "$orch\logs\$id.pid"   # OpenCode: detect a worker that exited without a result
-    if ((Test-Path $pidf) -and -not (Get-Process -Id (Get-Content $pidf) -ErrorAction SilentlyContinue)) {
-      "== $id`nSTATUS: failed (worker exited without result). Log tail:"
-      Get-Content "$orch\logs\$id.log" -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m','' }
-      $reported[$id] = 1
+    if ($done[$id]) { continue }
+    $st = Get-TaskState $orch $id $cfg
+    switch ($st.State) {
+      { $_ -in 'done', 'blocked', 'failed', 'cancelled' } { Show-Result $id $st; $done[$id] = 1; $events++ }
+      'dead' {
+        $m = $st.Meta
+        if (-not $NoRetry -and [int]$m.retries -lt [int]$cfg.max_retries) {
+          $model = if ($m.model -and $m.model -ne '(agent default)') { $m.model } else { '' }
+          "== $id [$($m.agent)] DEAD (idle $($st.IdleMin)m) -> retry $([int]$m.retries + 1)/$($cfg.max_retries)"
+          Get-LogTail (Join-Path $orch "logs/$id.log") 3 | ForEach-Object { "   $_" }
+          try { & "$PSScriptRoot/dispatch.ps1" -Agent $m.agent -Id $id -Model $model -Root $Root -Force -Retry -Worktree:([bool]$m.worktree) -ReadOnly:([bool]$m.readonly) }
+          catch { "   retry failed: $($_.Exception.Message)"; $done[$id] = 1 }
+        } else {
+          "== $id [$($m.agent) $($m.model)] DEAD (no result; idle $($st.IdleMin)m). Log tail:"
+          Get-LogTail (Join-Path $orch "logs/$id.log") 6 | ForEach-Object { "   $_" }
+          Write-Event $orch @{ ev = 'dead'; id = $id }
+          $done[$id] = 1
+        }
+        $events++
+      }
+      'stalled' {
+        if (-not $warned[$id]) { "!! $id [$($st.Agent)] stalled: no activity for $($st.IdleMin)m (still alive). Consider cancel.ps1 -Id $id"; $warned[$id] = 1; $events++ }
+      }
+      'pending' { "?? $id was never dispatched"; $done[$id] = 1 }
     }
   }
-  $left = @($Ids | Where-Object { -not $reported[$_] })
-  if ($left.Count -eq 0 -or ($Any -and $reported.Count -gt 0) -or (Get-Date) -ge $deadline) { break }
+  $left = @($Ids | Where-Object { -not $done[$_] })
+  if (-not $left.Count -or ($Any -and $events) -or (Get-Date) -ge $deadline) { break }
   Start-Sleep 5
-} while ($true)
-if ($left.Count) { "PENDING: $($left -join ', ')" }
-$msgs = "$orch\messages.md"
-if (Test-Path $msgs) { $t = Get-Content $msgs -Tail 5 | Where-Object { $_ -match '^\[' }; if ($t) { "-- recent messages:"; $t } }
+}
+if ($left.Count) { "PENDING: " + (($left | ForEach-Object { $s = Get-TaskState $orch $_ $cfg; "$_ ($($s.State), idle $($s.IdleMin)m)" }) -join ', ') }
+$msgs = Join-Path $orch 'messages.md'
+$t = @(Get-Content $msgs -Tail 5 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\[' })
+if ($t.Count) { '-- recent messages:'; $t }

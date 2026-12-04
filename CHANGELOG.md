@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.2.0 (2026-12-04)
+
+### Added
+- **Independent verification**: `wait` runs each brief's `Done-when` command itself (`verify.ps1`), with a timeout.
+- **Scope audit**: files changed outside a task's scope are flagged (`SCOPE:` line), including undeclared edits.
+- **Liveness tracking**: running / stalled / dead states from log activity and Antigravity conversation writes.
+- **Auto-retry** of dead workers (`max_retries`), plus OpenCode model fallback.
+- **`cancel.ps1`**: kills CLI workers with their process tree; asks Antigravity conversations to stop; a cancel marker
+  prevents a straggling worker from turning a cancelled task into "done".
+- **Worktree mode** (`-Worktree`) and **`integrate.ps1`** (commit, merge with conflict abort, cleanup, or discard).
+- **Read-only mode** (`-ReadOnly`), enforced for OpenCode (plan agent), Codex and Claude CLI; results are recovered
+  from the worker's output when it cannot write files.
+- **Review panel** (`review.ps1`): several workers review one diff in parallel.
+- **`doctor.ps1`** preflight, **`status.ps1 -Watch`** dashboard, **`report.ps1`** with per-task time, checks and
+  OpenCode token/cost totals, and an `events.jsonl` run log.
+- **Pluggable CLI workers**: Codex CLI, Gemini CLI, Aider and Claude CLI via `agents` in config (untested).
+- **Slash commands**: `/orchestrate:doctor`, `:status`, `:review`, `:cancel`, `:report`.
+- Skill split into a lean `SKILL.md` plus `references/` (routing, briefs, troubleshooting) and `evals/`.
+
+### Changed
+- Model defaults are now provider-neutral (empty = agent default); personal choices go in
+  `~/.claude/orchestrate.config.json`, which also merges per-agent settings.
+- OpenCode runs with `--standalone --format json`, so cancel really stops it and token usage is recorded.
+- Scripts use forward-slash paths and the current PowerShell host, ready for PowerShell 7 on macOS/Linux (experimental).
+- Worker contract adds a prompt-injection rule and a no-secrets rule.
+
+## 0.1.0 (2026-12-04)
+- First release: parallel dispatch to Antigravity and OpenCode, file-based briefs and results, scope guard,
+  SessionStart handoff hook, model fallbacks.

@@ -1,0 +1,35 @@
+<#
+Cancel a running task. CLI workers are killed (whole process tree). Antigravity has no kill API: the
+conversation is told to stop and the task is released; stop it in Antigravity's Agent Manager if it keeps going.
+Worktrees are kept for inspection; remove them with integrate.ps1 -Id <id> -Discard.
+#>
+param([Parameter(Mandatory)][string]$Id, [string]$Root = (Get-Location).Path, [string]$Reason = 'cancelled by advisor')
+. "$PSScriptRoot/lib.ps1"
+$cfg = Get-OrchConfig
+$orch = Get-OrchDir $Root
+$meta = Get-Meta $orch $Id
+if (-not $meta) { throw "No dispatch record for '$Id'." }
+$note = ''
+if ($meta.pid -and (Test-ProcessAlive $meta.pid)) {
+  if ($script:OnWindows) { taskkill /PID $meta.pid /T /F 2>&1 | Out-Null }
+  else { Get-Process | Where-Object { $_.Parent.Id -eq $meta.pid } | Stop-Process -Force -ErrorAction SilentlyContinue; Stop-Process -Id $meta.pid -Force }
+  for ($i = 0; $i -lt 20 -and (Test-ProcessAlive $meta.pid); $i++) { Start-Sleep -Milliseconds 250 }
+  $note = if (Test-ProcessAlive $meta.pid) { 'kill sent but process still alive; check Task Manager' } else { 'worker process tree killed' }
+} elseif ($meta.conv) {
+  try {
+    $c = Connect-Agy $cfg -NoStart
+    & $c.Exe @($c.Pre) send-message $meta.conv "STOP. Task $Id was cancelled by the advisor. Make no further changes." 2>&1 | Out-Null
+    $note = 'stop message sent to Antigravity conversation (verify in Agent Manager)'
+  } catch { $note = "could not reach Antigravity ($($_.Exception.Message)); stop it in Agent Manager" }
+} else { $note = 'worker was not running' }
+@"
+STATUS: cancelled
+SUMMARY: $Reason. $note.
+FILES: unknown
+VERIFY: none
+NOTES: none
+"@ | Set-Content (Join-Path $orch "results/$Id.md") -Encoding utf8
+# marker wins over any result a straggling worker might still write
+Set-Content (Join-Path $orch "logs/$Id.cancelled") (Get-Date).ToString('o') -Encoding utf8
+Write-Event $orch @{ ev = 'cancel'; id = $Id; note = $note }
+"CANCELLED $Id ($note)" + $(if ($meta.worktree) { "; worktree kept at $($meta.workdir)" } else { '' })

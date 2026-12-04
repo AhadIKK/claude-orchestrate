@@ -1,0 +1,34 @@
+# Routing and model choice
+
+## Who does what
+| Antigravity (`agy`) | OpenCode (`oc`) | Optional CLIs (`codex`, `gemini`, `aider`, `claude`) | You (advisor) |
+|---|---|---|---|
+| Frontend/UI, web research, reading and summarising large codebases, docs | Backend logic, tests, refactors, bulk mechanical edits, scripts, CLI tooling | Extra parallel capacity; a different model family for reviews | Architecture, interfaces, tricky debugging, security-sensitive code, final review |
+
+- Balance load: keep both main workers busy; don't queue everything on one.
+- Do it yourself when writing the brief would cost more than the change (< ~20 lines) or the task needs
+  judgement you can't specify crisply.
+- Optional CLIs only work if installed (see `doctor.ps1`). Their command lines in config.json are starting
+  points; adjust flags for your installed versions.
+
+## Models
+- Each agent has `model` (normal) and `model_cheap` (`-Model cheap`), plus an optional `fallback` that is
+  tried once if the main model ends without writing a result (OpenCode: `oc_model`, `oc_model_cheap`,
+  `oc_fallback`; Antigravity: `agy_model`, `agy_model_cheap`).
+- Use `-Model cheap` for renames, formatting, summaries, simple docs, read-only research digests.
+- Empty model = the agent's own default. Override any key in `~/.claude/orchestrate.config.json`.
+- Antigravity accepts `flash_lite`, `flash`, `pro` or a catalog id; unknown ids fall back to the tier.
+
+## Shared tree or worktree?
+| Use the shared tree (default) | Use `-Worktree` |
+|---|---|
+| Small/medium tasks with clear, disjoint scopes | Broad refactors, risky experiments, scopes you can't pin down |
+| Tasks that need each other's fresh output soon | Two attempts at the same problem (compare, keep one) |
+| Faster: no merge step | Needs a git repo with a commit; integrate with `integrate.ps1` |
+
+Worktrees don't isolate runtime state (ports, databases, `.env`): avoid parallel tasks that start the same server.
+
+## Review panel
+`review.ps1 -Range <a..b>` sends the same read-only review to several workers. Read each result's NOTES,
+merge duplicates, drop false positives (check the cited line), and turn real defects into fix briefs.
+Reviewing with a *different* model family than the one that wrote the code catches the most.

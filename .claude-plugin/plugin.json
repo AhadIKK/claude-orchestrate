@@ -1,8 +1,10 @@
 {
-  "name": "orchestrate",
-  "version": "0.1.0",
-  "description": "Claude as advisor over Antigravity + OpenCode worker agents running in parallel, with scope guards and session handoff.",
-  "author": { "name": "AhadIKK" },
-  "license": "MIT",
-  "repository": "https://github.com/AhadIKK/claude-orchestrate"
+    "name":  "orchestrate",
+    "version":  "0.2.0",
+    "description":  "Claude as advisor over Antigravity, OpenCode and other CLI agents running in parallel: independent checks, scope audit, worktrees, review panel, session handoff.",
+    "author":  {
+                   "name":  "AhadIKK"
+               },
+    "license":  "MIT",
+    "repository":  "https://github.com/AhadIKK/claude-orchestrate"
 }
