@@ -4,7 +4,11 @@ Bring a -Worktree task's work home.
              then remove the worktree and branch. On a merge conflict the merge is aborted and everything kept.
   -NoMerge   only commit on orch/<Id> (review with: git diff HEAD...orch/<Id>), keep the worktree
   -Discard   throw the work away: remove worktree and branch
-  -Force     integrate even though the worker still looks alive (cancel.ps1 it first if you can)
+  -Force     integrate even though the worker still looks alive (cancel.ps1 it first if you can),
+             and integrate even though verify.ps1 has not cleared the task
+Gate: unless results/<Id>.check starts with "CHECK: pass" or "CHECK: none", nothing is integrated.
+Post-merge: after a merge the task's check command is run again in the main tree; a FAIL is reported
+             but the merge is kept (undo with: git revert -m 1 HEAD).
 Safety: refuses while the worker is running; keeps the worktree whenever a git step fails, so work is never lost.
 #>
 param([Parameter(Mandatory)][string]$Id, [string]$Root = (Get-Location).Path, [switch]$NoMerge, [switch]$Discard, [switch]$Force)
@@ -30,8 +34,61 @@ function Stop-Kept([string]$what) {
   "Nothing was deleted: worktree $wt and branch $br are kept. Fix the cause and run integrate.ps1 again."
 }
 
+# Re-run the task's check command in the MAIN tree (the merge changed it) with the worker's isolation env.
+function Invoke-PostMergeCheck {
+  $cmd = Get-TaskCheckCommand $orch $Id $meta   # snapshot from dispatch time, not the (worker-writable) brief
+  if (-not $cmd) { return }
+  if ($meta.port_base) { $env:ORCH_PORT_BASE = "$($meta.port_base)" }
+  $env:ORCH_TMP = Join-Path $orch "tmp/$Id"; $env:ORCH_TASK_ID = $Id
+  New-Item -ItemType Directory -Force (Join-Path $orch 'logs') | Out-Null
+  $ps1 = Join-Path $orch "logs/$Id.postcheck.ps1"
+  $out = Join-Path $orch "logs/$Id.postcheck.out"
+  @"
+`$ErrorActionPreference = 'Continue'
+Set-Location -LiteralPath '$($Root.Replace("'", "''"))'
+`$global:LASTEXITCODE = 0
+$cmd
+if (-not `$?) { if (`$LASTEXITCODE -eq 0) { exit 1 } }
+exit `$LASTEXITCODE
+"@ | Set-Content $ps1 -Encoding utf8
+  $sp = @{ FilePath = $script:PsExe; ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$ps1`""; PassThru = $true
+    RedirectStandardOutput = $out; RedirectStandardError = "$out.err"; WorkingDirectory = $Root }
+  if ($script:OnWindows) { $sp.WindowStyle = 'Hidden' }
+  $p = Start-Process @sp
+  $null = $p.Handle   # keeps the handle so ExitCode is available after exit (.NET quirk)
+  $timedOut = -not $p.WaitForExit([int]$cfg.verify_timeout_sec * 1000)
+  if ($timedOut) {
+    if ($script:OnWindows) { taskkill /PID $p.Id /T /F 2>&1 | Out-Null } else { Stop-Process -Id $p.Id -Force }
+  }
+  $code = if ($timedOut) { $null } else { $p.ExitCode }
+  $tail = @(Get-Content $out, "$out.err" -Tail 3 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }) -join ' | '
+  if ($tail.Length -gt 220) { $tail = $tail.Substring(0, 220) + '...' }
+  if (-not $timedOut -and $code -eq 0) {
+    Write-Event $orch @{ ev = 'integrate/postcheck'; id = $Id; result = 'pass'; cmd = $cmd }
+    'POST-MERGE CHECK: pass'
+  } else {
+    Write-Event $orch @{ ev = 'integrate/postcheck'; id = $Id; result = 'fail'; exit = $code; cmd = $cmd }
+    if ($timedOut) { "POST-MERGE CHECK: FAIL (timed out after $($cfg.verify_timeout_sec)s) :: $tail" }
+    else { "POST-MERGE CHECK: FAIL (exit $code) :: $tail" }
+    'the merge is kept; to undo it: git revert -m 1 HEAD'
+  }
+}
+
 if ($Discard) { Remove-Wt; Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'discard' }; try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }; "DISCARDED $Id (worktree and $br removed)"; return }
 if (-not (Test-Path $wt)) { throw "Worktree $wt no longer exists." }
+
+# Gate: only integrate work that verify.ps1 has cleared (.check starts with CHECK: pass / CHECK: none).
+if (-not $Force) {
+  $chkPath = Join-Path $orch "results/$Id.check"
+  $line = ''
+  if (Test-Path $chkPath) { $line = (@(Get-Content $chkPath -ErrorAction SilentlyContinue | Select-Object -First 1) -join '').Trim() }
+  if ($line -notmatch '^CHECK: (pass|none)') {
+    $why = if ($line) { $line } else { 'no check yet, run wait.ps1/verify.ps1' }
+    Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'unverified'; check = $why }
+    "NOT VERIFIED ${Id}: $why; pass -Force to integrate anyway"
+    exit 1
+  }
+}
 
 $summary = ''
 $res = Join-Path $orch "results/$Id.md"
@@ -75,3 +132,4 @@ Remove-Wt
 Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'merged' }
 try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
 "MERGED $br into $(git -C $Root branch --show-current) ($ahead commit(s)); worktree removed"
+Invoke-PostMergeCheck

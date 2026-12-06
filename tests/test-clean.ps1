@@ -95,7 +95,8 @@ try {
   Assert-True ((Get-Archives $repo).Count -eq 2) 'second run in the same minute gets its own archive folder'
 
   # after integrate the worktree task is archived too
-  Assert-Contains (Invoke-Orch integrate.ps1 -Id cwt -Root $repo) 'MERGED orch/cwt' 'worktree task integrated'
+  $null = Invoke-Orch verify.ps1 -Id cwt -Root $repo   # integrate only takes verified work
+Assert-Contains (Invoke-Orch integrate.ps1 -Id cwt -Root $repo) 'MERGED orch/cwt' 'worktree task integrated'
   $out = Invoke-Orch clean.ps1 -Root $repo
   Assert-Contains $out 'archived cwt (done)' 'integrated worktree task archived'
 } catch {

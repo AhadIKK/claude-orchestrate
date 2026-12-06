@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.6 (2026-12-07)
+
+### Added
+- **Auto-generated board:** `board.ps1` rewrites the task table in `.orch/board.md` (between markers, your notes
+  stay) on every dispatch, wait, cancel and integrate, so workers always see who owns which files.
+- **Brief linter:** `dispatch` warns about a missing Goal or Done-when, several backticked spans, `&&`/`||` in the
+  check (breaks Windows PowerShell 5.1), briefs over 25 lines, and Scope paths that are absolute, use `..` or point
+  into `.orch/`. `-Strict` refuses such briefs.
+- **Handoff Stop hook:** if this session changed orchestration state after `HANDOFF.md` was last written, Claude
+  is asked to rewrite it before stopping. Silent in worker sessions, in projects without `.orch/`, and on the
+  second stop.
+- **`/orchestrate:clean`** (`clean.ps1`): archives finished tasks into `.orch/archive/`; running tasks and
+  unintegrated worktrees are kept. **`/orchestrate:integrate`** as a command, confirming before `--discard`.
+- **Integrate gate:** `integrate` only takes work whose check passed (`-Force` to override), and re-runs the check
+  in the main tree after the merge (`POST-MERGE CHECK`).
+- **Dirty-tree baseline:** files already modified when a shared-tree task starts no longer count against the
+  worker unless it actually changes them.
+- **Review panel picks installed agents** automatically (`REVIEWERS: ...`); `-Agents` still overrides.
+- 7 new behaviour evals (fix loop, dead worker, scope conflict, prompt injection, resume, worktree, Stop hook).
+
+### Changed
+- `wait` shows only messages it hasn't shown before (at most 10).
+- `/orchestrate:review` gives the full `wait.ps1` path.
 ## 0.2.5 (2026-12-06)
 
 ### Added

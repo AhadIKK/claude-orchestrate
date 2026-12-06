@@ -224,10 +224,82 @@ if ($checkCmd) {
   }
 }
 
+function Get-GitBlobHashes([string]$dir, [string[]]$paths) {
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+  $idx = 0
+  while ($idx -lt $paths.Length) {
+    $batch = New-Object System.Collections.Generic.List[string]
+    $chars = 0
+    while ($idx -lt $paths.Length -and $batch.Count -lt 100 -and ($batch.Count -eq 0 -or ($chars + $paths[$idx].Length + 3) -le 16000)) {
+      $batch.Add($paths[$idx])
+      $chars += $paths[$idx].Length + 3
+      $idx++
+    }
+    $arr = $batch.ToArray()
+    $out = @(git -C $dir hash-object -- @arr | Where-Object { $_ -and "$_".Trim() })
+    if ($LASTEXITCODE -eq 0 -and $out.Count -eq $arr.Length) {
+      for ($j = 0; $j -lt $arr.Length; $j++) { $map[$arr[$j]] = $out[$j].Trim() }
+    } else {
+      foreach ($p in $arr) {
+        $one = @(git -C $dir hash-object -- $p | Where-Object { $_ -and "$_".Trim() })
+        if ($LASTEXITCODE -eq 0 -and $one.Count -eq 1) { $map[$p] = $one[0].Trim() }
+      }
+    }
+  }
+  return $map
+}
+
+function Get-RepoBaseline([string]$dir, $cfg) {
+  if (-not (Test-GitRepo $dir)) { return $null }
+  $raw = git -C $dir -c core.quotepath=false status --porcelain -z -uall
+  if ($LASTEXITCODE -ne 0) { return $null }
+
+  $ign = if ($cfg -and $cfg.ignore) { @($cfg.ignore | Where-Object { $_ }) } else { @() }
+  $baseline = [ordered]@{}
+  $toHash = New-Object System.Collections.Generic.List[string]
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
+  if ($raw) {
+    $entries = ($raw -join "`n") -split "`0"
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+      $e = $entries[$i]
+      if (-not $e -or $e.Length -lt 4) { continue }
+      $xy = $e.Substring(0, 2)
+      $rel = $e.Substring(3).Replace('\', '/')
+      if ($xy[0] -eq 'R' -or $xy[1] -eq 'R' -or $xy[0] -eq 'C' -or $xy[1] -eq 'C') { $i++ }
+      if (Test-GitIgnoredPath $rel $ign) { continue }
+      if (-not $seen.Add($rel)) { continue }
+
+      $full = Join-Path $dir $rel
+      if (-not (Test-Path -LiteralPath $full)) {
+        $baseline[$rel] = 'deleted'
+      } elseif (Test-Path -LiteralPath $full -PathType Leaf) {
+        $baseline[$rel] = $null
+        $toHash.Add($rel)
+      } else {
+        $null = $seen.Remove($rel)
+        continue
+      }
+      if ($baseline.Count -ge 2000) { break }
+    }
+  }
+
+  if ($toHash.Count -gt 0) {
+    $hashes = Get-GitBlobHashes $dir $toHash.ToArray()
+    foreach ($p in $toHash) {
+      if ($hashes.ContainsKey($p)) { $baseline[$p] = $hashes[$p] }
+      else { $baseline.Remove($p) }
+    }
+  }
+  return $baseline
+}
+
+$baseline = if (-not $Worktree) { Get-RepoBaseline $workdir $cfg } else { $null }
 $meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).ToString('o'); pid = $null; conv = $null
   workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly; port_base = $portBase
   scope = @($scope | ForEach-Object { [string]$_ }); check_cmd = $(if ($checkCmd) { [string]$checkCmd } else { $null })
   base_sha = if (Test-GitRepo $workdir) { (git -C $workdir rev-parse HEAD 2>$null) } else { $null }
+  baseline = $baseline
   retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
 
 if ($Agent -eq 'agy') {

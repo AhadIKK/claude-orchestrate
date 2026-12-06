@@ -88,8 +88,81 @@ if (Test-Path $resFile) {
   $fl = (Get-Content $resFile | Where-Object { $_ -match '^FILES:' } | Select-Object -First 1) -replace '^FILES:\s*', ''
   if ($fl -and $fl -notmatch '^(none|n/a|-)\s*$') { $declared = $fl -split ',' | ForEach-Object { ConvertTo-RelPath $_ } | Where-Object { $_ -and $_ -notmatch '^\.orch/' } }
 }
-$outside = @(($changed + $declared) | Sort-Object -Unique | Where-Object {
-  -not (Test-InScope $_ $mine) -and -not (Test-InScope $_ $others) })
+function Get-GitBlobHashes([string]$dir, [string[]]$paths) {
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+  $idx = 0
+  while ($idx -lt $paths.Length) {
+    $batch = New-Object System.Collections.Generic.List[string]
+    $chars = 0
+    while ($idx -lt $paths.Length -and $batch.Count -lt 100 -and ($batch.Count -eq 0 -or ($chars + $paths[$idx].Length + 3) -le 16000)) {
+      $batch.Add($paths[$idx])
+      $chars += $paths[$idx].Length + 3
+      $idx++
+    }
+    $arr = $batch.ToArray()
+    $out = @(git -C $dir hash-object -- @arr | Where-Object { $_ -and "$_".Trim() })
+    if ($LASTEXITCODE -eq 0 -and $out.Count -eq $arr.Length) {
+      for ($j = 0; $j -lt $arr.Length; $j++) { $map[$arr[$j]] = $out[$j].Trim() }
+    } else {
+      foreach ($p in $arr) {
+        $one = @(git -C $dir hash-object -- $p | Where-Object { $_ -and "$_".Trim() })
+        if ($LASTEXITCODE -eq 0 -and $one.Count -eq 1) { $map[$p] = $one[0].Trim() }
+      }
+    }
+  }
+  return $map
+}
+
+$candidates = @(($changed + $declared) | Sort-Object -Unique)
+$unchangedComparer = if ($script:OnWindows) { [System.StringComparer]::OrdinalIgnoreCase } else { [System.StringComparer]::Ordinal }
+$unchangedBaseline = New-Object 'System.Collections.Generic.HashSet[string]' ($unchangedComparer)
+if (-not $meta.worktree -and $meta.PSObject.Properties['baseline'] -and $meta.baseline) {
+  $baseExact = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+  $baseCI = if ($script:OnWindows) { New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::OrdinalIgnoreCase) } else { $null }
+  $baseOrigKey = if ($script:OnWindows) { New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::OrdinalIgnoreCase) } else { $null }
+  foreach ($prop in $meta.baseline.PSObject.Properties) {
+    $k = "$($prop.Name)".Replace('\', '/')
+    $v = "$($prop.Value)"
+    $baseExact[$k] = $v
+    if ($baseCI -and -not $baseCI.ContainsKey($k)) { $baseCI[$k] = $v; $baseOrigKey[$k] = $k }
+  }
+  if ($baseExact.Count -gt 0 -and $candidates.Count -gt 0) {
+    $toHash = New-Object System.Collections.Generic.List[string]
+    $expected = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $diskKey = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($p in $candidates) {
+      $val = $null
+      $actualKey = $p
+      if ($baseExact.TryGetValue($p, [ref]$val)) { }
+      elseif ($baseCI -and $baseCI.TryGetValue($p, [ref]$val)) { $actualKey = $baseOrigKey[$p] }
+      else { continue }
+      $full = Join-Path $workdir $actualKey
+      if (-not (Test-Path -LiteralPath $full)) {
+        if ($val -eq 'deleted') { $null = $unchangedBaseline.Add($p) }
+      } elseif (Test-Path -LiteralPath $full -PathType Leaf) {
+        if ($val -ne 'deleted') {
+          $expected[$p] = $val
+          $diskKey[$p] = $actualKey
+          $toHash.Add($actualKey)
+        }
+      }
+    }
+    if ($toHash.Count -gt 0) {
+      $uniqueToHash = @($toHash.ToArray() | Select-Object -Unique)
+      $curHashes = Get-GitBlobHashes $workdir $uniqueToHash
+      foreach ($p in $expected.Keys) {
+        $dk = $diskKey[$p]
+        if ($curHashes.ContainsKey($dk) -and $curHashes[$dk] -eq $expected[$p]) {
+          $null = $unchangedBaseline.Add($p)
+        }
+      }
+    }
+  }
+}
+
+$changed = @($changed | Where-Object { -not $unchangedBaseline.Contains($_) })
+$outside = @($candidates | Where-Object {
+  -not $unchangedBaseline.Contains($_) -and -not (Test-InScope $_ $mine) -and -not (Test-InScope $_ $others) })
 $scopeLine = if ($outside.Count) {
   $list = ($outside | Select-Object -First 8) -join ', '; if ($outside.Count -gt 8) { $list += " (+$($outside.Count - 8) more)" }
   if ($meta.readonly) { "SCOPE: VIOLATION read-only task changed: $list" } else { "SCOPE: OUTSIDE scope: $list" }
