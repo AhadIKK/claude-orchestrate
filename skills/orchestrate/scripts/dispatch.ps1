@@ -65,7 +65,7 @@ if ($Worktree) {
 
 # ---- (re)write the worker contract onto the brief ----
 $body = (Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2 | Select-Object -First 1
-$rule = if ($ReadOnly) { 'This is a READ-ONLY task: do not create, edit or delete any file except your result file. If you are not allowed to write files at all, print the result block below as your final message instead.' }
+$rule = if ($ReadOnly) { 'This is a READ-ONLY task: you may read anything and run commands (tests, builds, linters), but do not create, edit or delete any file except your result file; put any scratch output in the scratch folder below. If you are not allowed to write files at all, print the result block below as your final message instead.' }
         else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
 $limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
 # runtime isolation: a unique 10-port block and scratch folder per task (stable across retries)
@@ -81,8 +81,22 @@ $c = (Get-Content "$script:SkillDir/contract.md" -Raw).Replace('{AGENT}', $Agent
 Set-Content $brief ($body.TrimEnd() + "`n" + $c) -Encoding utf8
 $prompt = "Read the task brief at $($brief.Replace('\', '/')) and carry it out completely, following its Worker contract section."
 
+# Snapshot scope and check command now: the worker can edit its brief, so verify.ps1 must not trust it later.
+# A retry keeps the original snapshot (the dead worker may have edited the brief).
+if ($Retry -and $old -and $old.PSObject.Properties['check_cmd']) { $checkCmd = $old.check_cmd; $scope = @($old.scope) }
+else { $checkCmd = Get-CheckCommand $brief }
+if ($checkCmd) {
+  $first = ($checkCmd.Trim() -split '[\s(]+')[0]
+  $isCode = $first -match '^(if|foreach|for|while|do|switch|try|exit|return|throw)$' -or $first -match '^[\$\(&\.\[@"'']' -or -not $first
+  if (-not $isCode -and -not (Get-Command $first -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $workdir $first))) {
+    Write-Warning "Done-when command starts with '$first', which is not a known command. Put only the check command in backticks; write formats and examples without them."
+  }
+}
+
 $meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).ToString('o'); pid = $null; conv = $null
   workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly; port_base = $portBase
+  scope = @($scope); check_cmd = $checkCmd
+  base_sha = if (Test-GitRepo $workdir) { (git -C $workdir rev-parse HEAD 2>$null) } else { $null }
   retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
 
 if ($Agent -eq 'agy') {
@@ -123,6 +137,9 @@ else {
   if ($def.fallback -and $def.fallback -ne $Model) { $models += $def.fallback }
   $args0 = if ($ReadOnly -and $def.readonly_args) { $def.readonly_args } else { $def.args }
   if ($ReadOnly -and -not $def.readonly_args) { Write-Warning "$Agent has no enforced read-only mode; relying on the contract." }
+  # A worktree lives outside the repo, so .orch (brief, results, board) is outside the worker's work directory:
+  # grant access explicitly for agents that sandbox file access to their cwd (e.g. Claude CLI --add-dir).
+  if ($workdir -ne $Root -and $def.add_dir_flag) { $args0 = @($args0) + @($def.add_dir_flag, $orch.Replace('\', '/')) }
   $log = Join-Path $orch "logs/$Id.log"
   if (Test-Path $log) { Remove-Item $log -Force }
   $job = [ordered]@{ exe = $exe; args = @($args0); model_flag = $def.model_flag; models = $models
@@ -139,4 +156,5 @@ else {
 
 Save-Meta $orch ([pscustomobject]$meta)
 Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
-"DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' })
+"DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' }) +
+  $(if ($checkCmd) { " check=``$checkCmd``" } else { ' check=none' })

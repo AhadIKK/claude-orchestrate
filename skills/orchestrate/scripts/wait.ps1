@@ -23,8 +23,30 @@ if (-not $Ids.Count) { 'Nothing to wait for.'; return }
 function Show-Result([string]$id, $st) {
   $res = Join-Path $orch "results/$id.md"
   "== $id [$($st.Agent) $($st.Model)] $($st.State.ToUpper())"
-  Get-Content $res -TotalCount 40 | Where-Object { $_ -match '^(SUMMARY|FILES|NOTES):' -and $_ -notmatch '^NOTES:\s*none\s*$' } |
+  $lines = @(Get-Content $res -ErrorAction SilentlyContinue)
+  $lines | Select-Object -First 40 | Where-Object { $_ -match '^(SUMMARY|FILES):' } |
     ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0, 600) + '...' } else { $_ } }
+  # NOTES may run over several lines: print the NOTES line plus the lines that follow it.
+  $ni = -1
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match '^NOTES:' -and $lines[$i] -notmatch '^NOTES:\s*none\s*$') { $ni = $i; break }
+  }
+  if ($ni -ge 0) {
+    $cont = New-Object System.Collections.ArrayList
+    for ($j = $ni + 1; $j -lt $lines.Count; $j++) {
+      if ($lines[$j] -match '^\s*$') {
+        $next = $null
+        for ($k = $j + 1; $k -lt $lines.Count; $k++) { if ($lines[$k] -notmatch '^\s*$') { $next = $lines[$k]; break } }
+        if (-not $next -or $next -match '^([A-Z][A-Z0-9 _-]{0,24}:|#)') { break }
+      }
+      [void]$cont.Add($lines[$j])
+    }
+    $head = $lines[$ni]
+    if ($head.Length -gt 300) { $head = $head.Substring(0, 300) + '...' }
+    $head
+    $cont | Select-Object -First 20 | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + '...' } else { $_ } }
+    if ($cont.Count -gt 20) { "... ($($cont.Count - 20) more lines in .orch/results/$id.md)" }
+  }
   if ($st.State -ne 'cancelled') {
     $chk = Join-Path $orch "results/$id.check"
     if (-not (Test-Path $chk)) { & "$PSScriptRoot/verify.ps1" -Id $id -Root $Root } else { Get-Content $chk }

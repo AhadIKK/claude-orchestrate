@@ -16,8 +16,7 @@ $workdir = if ($meta.workdir -and (Test-Path $meta.workdir)) { $meta.workdir } e
 
 # ---------- CHECK ----------
 $check = 'CHECK: none (no `command` on the Done-when line)'
-$dw = Get-BriefField $brief 'Done[- ]when'
-$cmd = if ($dw -match '`([^`]+)`') { $Matches[1] }
+$cmd = Get-TaskCheckCommand $orch $Id $meta   # snapshot from dispatch time, not the (worker-writable) brief
 if ($cmd -and -not $NoRun) {
   # same runtime environment the worker had
   if ($meta.port_base) { $env:ORCH_PORT_BASE = "$($meta.port_base)" }
@@ -52,7 +51,7 @@ exit `$LASTEXITCODE
 } elseif ($cmd) { $check = "CHECK: skipped ``$cmd``" }
 
 # ---------- SCOPE ----------
-$mine = if ($meta.readonly) { @() } else { @(Get-Scope $brief) }
+$mine = if ($meta.readonly) { @() } else { @(Get-TaskScope $orch $Id $meta) }
 $started = [datetime]$meta.started
 $resFile = Join-Path $orch "results/$Id.md"
 $others = @()
@@ -62,7 +61,7 @@ if (-not $meta.worktree) {
     $m = Get-Content $_.FullName -Raw | ConvertFrom-Json
     if ($m.id -eq $Id -or $m.worktree) { return }
     $r = Join-Path $orch "results/$($m.id).md"
-    if (-not (Test-Path $r) -or (Get-Item $r).LastWriteTime -ge $started) { $others += @(Get-Scope (Join-Path $orch "tasks/$($m.id).md")) }
+    if (-not (Test-Path $r) -or (Get-Item $r).LastWriteTime -ge $started) { $others += @(Get-TaskScope $orch $m.id $m) }
   }
 }
 $changed = @(Get-ChangedFiles $workdir $started $cfg -AllGitChanges:([bool]$meta.worktree))

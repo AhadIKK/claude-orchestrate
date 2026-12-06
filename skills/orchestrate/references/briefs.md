@@ -19,6 +19,10 @@ Rules:
 - `Done-when:` must contain exactly one backticked command; `verify.ps1` runs it in the work directory
   with a timeout. Keep it fast and deterministic (a focused test file, a build of one package, a script run).
   It runs in PowerShell: avoid `&&` (Windows PowerShell 5.1); use `;` or a single command.
+  Only the command goes in backticks: write output formats and examples on that line without them, or the
+  check will try to run them. `dispatch.ps1` prints `check=<command>` and warns if it isn't a known command.
+- Scope and the check command are snapshotted at dispatch. Editing the brief afterwards (by you or the worker)
+  does not change what `verify.ps1` runs or audits; re-dispatch to change them.
 - Point to files, don't paste them. Name the pattern to copy ("follow `src/routes/users.ts`").
 - One deliverable per brief. If you write "and also", split it.
 

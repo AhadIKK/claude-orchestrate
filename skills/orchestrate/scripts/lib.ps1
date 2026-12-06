@@ -102,6 +102,25 @@ function Get-Scope([string]$brief) {
   $v -split '[,;]' | ForEach-Object { ConvertTo-RelPath $_ } | Where-Object { $_ }
 }
 
+# The Done-when command: the first backticked span on the Done-when line.
+function Get-CheckCommand([string]$brief) {
+  $dw = Get-BriefField $brief 'Done[- ]when'
+  if ($dw -match '`([^`]+)`') { $Matches[1] }
+}
+
+# Scope and check command are snapshotted into the meta at dispatch, because workers can edit their own brief.
+# Older metas without a snapshot fall back to the brief.
+function Get-TaskScope([string]$orch, [string]$id, $meta) {
+  if (-not $meta) { $meta = Get-Meta $orch $id }
+  if ($meta -and $meta.PSObject.Properties['scope']) { return @($meta.scope | Where-Object { $_ }) }
+  @(Get-Scope (Join-Path $orch "tasks/$id.md"))
+}
+function Get-TaskCheckCommand([string]$orch, [string]$id, $meta) {
+  if (-not $meta) { $meta = Get-Meta $orch $id }
+  if ($meta -and $meta.PSObject.Properties['check_cmd']) { return $meta.check_cmd }
+  Get-CheckCommand (Join-Path $orch "tasks/$id.md")
+}
+
 function Test-InScope([string]$file, [string[]]$scope) {
   $f = ConvertTo-RelPath $file
   foreach ($s in $scope) { if ($f -eq $s -or $f.StartsWith("$s/")) { return $true } }
@@ -176,7 +195,7 @@ function Get-AllTasks([string]$orch, $cfg) {
 # Tasks that still hold their scope in the shared working tree (worktree tasks never do).
 function Get-ActiveTasks([string]$orch, $cfg) {
   Get-AllTasks $orch $cfg | Where-Object { $_.State -in 'running', 'stalled' -and -not $_.Meta.worktree } |
-    ForEach-Object { $_ | Add-Member Scope @(Get-Scope (Join-Path $orch "tasks/$($_.Id).md")) -PassThru }
+    ForEach-Object { $_ | Add-Member Scope @(Get-TaskScope $orch $_.Id $_.Meta) -PassThru }
 }
 
 # Readable tail of a worker log: JSON event lines (OpenCode --format json) are reduced to their text.

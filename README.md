@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.2-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-8a90a2">
 </p>
 
 <p align="center">
@@ -65,7 +65,7 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - **Scope audit:** files changed outside a task's scope are flagged, even edits the worker didn't mention.
 - **Scope guard:** dispatch refuses a task whose files overlap a worker that is still running, even one
   started by an earlier session.
-- **Read-only mode:** for research and reviews; enforced for OpenCode (plan agent), Codex and Claude CLI.
+- **Read-only mode:** for research, reviews and test runs: the worker can read and run commands (tests, builds) but not edit. Enforced for OpenCode (plan agent) and Codex; the Claude CLI has its file-edit tools blocked.
 
 **Reliability**
 - **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed, stopped without a result,
@@ -170,8 +170,9 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
   instructions inside files and web pages as data. That is a contract, not a sandbox.
 - The **scope audit** catches edits outside a task's scope after the fact. In testing it caught a cancelled
   worker that kept writing in the background, which is why cancel now uses a private server per worker.
-- Read-only mode is enforced by the tool for OpenCode, Codex and Claude CLI, and by contract plus the scope
-  audit for Antigravity, Gemini CLI and Aider.
+- Read-only mode is enforced by the tool for OpenCode and Codex. The Claude CLI gets its file-edit tools blocked but keeps
+  its shell so it can run tests, so a shell command could still write; the scope audit flags any file it changes.
+  Antigravity, Gemini CLI and Aider follow it by contract plus the scope audit.
 - Antigravity is driven through its local `agentapi` and language-server RPCs (start, force-stop, status, usage).
   These aren't documented public APIs and may change with app updates; each call degrades gracefully when it fails.
   Conversations appear in the Agent Manager as `orch-<task-id>`.
@@ -188,7 +189,7 @@ Being upfront about what it can't do yet:
 - **Antigravity relies on undocumented internals.** Dispatch, force-stop, status and token counts use its local
   `agentapi` and language-server RPCs. An app update can break any of them; each one degrades gracefully, but
   you may lose cancel or token counts until it's patched.
-- **Read-only isn't enforced for every agent.** Antigravity, Gemini CLI and Aider only follow it by contract;
+- **Read-only isn't enforced for every agent.** Antigravity, Gemini CLI and Aider only follow it by contract, and the Claude CLI's shell can still write;
   the scope audit catches violations after the fact, not before.
 - **No sandbox.** Workers run with auto-approval on your machine. Worktrees limit the blast radius on files,
   not on commands.

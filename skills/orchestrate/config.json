@@ -23,6 +23,6 @@
     "codex":  { "exe": "codex",  "args": ["exec", "--full-auto"], "readonly_args": ["exec", "--sandbox", "read-only"], "model_flag": "-m", "model": "", "model_cheap": "", "fallback": "" },
     "gemini": { "exe": "gemini", "args": ["--yolo"], "model_flag": "-m", "prompt_flag": "-p", "model": "", "model_cheap": "", "fallback": "" },
     "aider":  { "exe": "aider",  "args": ["--yes-always", "--no-auto-commits"], "model_flag": "--model", "prompt_flag": "--message", "model": "", "model_cheap": "", "fallback": "" },
-    "claude": { "exe": "claude", "args": ["--permission-mode", "acceptEdits"], "readonly_args": ["--permission-mode", "plan"], "model_flag": "--model", "prompt_flag": "-p", "model": "", "model_cheap": "", "fallback": "" }
+    "claude": { "exe": "claude", "args": ["--permission-mode", "acceptEdits"], "readonly_args": ["--disallowedTools", "Edit,Write,NotebookEdit", "--allowedTools", "Bash,PowerShell", "--strict-mcp-config"], "add_dir_flag": "--add-dir", "model_flag": "--model", "prompt_flag": "-p", "model": "", "model_cheap": "", "fallback": "" }
   }
 }

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.3 (2026-12-06)
+
+### Fixed
+- **Check and scope can't be changed by the worker:** `dispatch` snapshots the brief's `Scope` and `Done-when`
+  command into the task record; `verify`, the scope guard and the audit use that snapshot, not the brief, which
+  the worker can edit. `dispatch` prints `check=<command>` and warns when the backticked text is not a command
+  (e.g. an output format), which used to show up as a false `CHECK: FAIL`.
+- **`integrate` can no longer lose work:** it refuses while the worker is still running (`-Force` to override),
+  stops and keeps the worktree and branch when staging, committing (hooks, signing) or the merge fails, never
+  removes a worktree with uncommitted changes, and reports non-conflict merge failures with git's real error
+  instead of an empty `CONFLICT`.
+- **`wait` shows the full NOTES block** (up to 20 lines, with a pointer to the rest) instead of only the
+  `NOTES:` line, so the advisor doesn't need to open result files.
+- **Claude CLI read-only mode** blocks the file-edit tools and MCP servers instead of using plan mode, which couldn't
+  write a result and left plan files in `~/.claude/plans`. It keeps its shell, so read-only tasks can run tests and
+  builds; the result is recovered from its output and the scope audit flags any file a command changes.
+- **Claude CLI in a worktree** couldn't read its own brief (`.orch` is outside the worktree); `dispatch` now passes
+  `--add-dir` (new per-agent `add_dir_flag` in config.json).
+
+### Added
+- `tests/test-wait-notes.ps1`, the first automated test (runs on PowerShell 5.1 and 7).
+- The read-only contract now says commands (tests, builds, linters) are allowed, only file changes are not.
+- `base_sha` recorded per task at dispatch, groundwork for auditing committed changes.
 ## 0.2.2 (2026-12-05)
 
 ### Fixed
