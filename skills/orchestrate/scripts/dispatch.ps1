@@ -92,34 +92,37 @@ while (-not $portsLock) {
   }
 }
 try {
-  $cur = $null
-  try { $cur = Get-Meta $orch $Id } catch { }
-  $portBase = $null
-  if ($cur -and $cur.PSObject.Properties['port_base'] -and $cur.port_base) { $portBase = [int]$cur.port_base }
-  if (-not $portBase) {
+  # The registry of reserved blocks lives in the lock file itself ({ "<id>": <port_base> }) and is only read and
+  # written while the lock is held, so it is always consistent. (Meta files are not a safe registry: they are
+  # swapped in atomically, and a directory listing taken at that instant misses them.)
+  $reg = @{}
+  $raw = (New-Object IO.StreamReader($portsLock, [Text.Encoding]::UTF8, $true, 4096, $true)).ReadToEnd()
+  if ($raw.Trim()) { try { ($raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $reg[$_.Name] = [int]$_.Value } } catch { } }
+  if ($reg.ContainsKey($Id)) { $portBase = $reg[$Id] }   # stable across retries and re-dispatches
+  else {
+    # older tasks (dispatched before the registry existed) are still honoured through their metas
     $used = New-Object System.Collections.Generic.List[int]
+    foreach ($v in $reg.Values) { $used.Add($v) }
     foreach ($mf in Get-ChildItem $logsDir -Filter '*.meta.json' -ErrorAction SilentlyContinue) {
-      # another dispatch's Save-Meta can be mid-write; retry briefly rather than miss its port
-      for ($i = 0; $i -lt 5; $i++) {
-        try {
-          $j = Get-Content $mf.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
-          if ($j -and $j.PSObject.Properties['port_base'] -and $j.port_base) { $used.Add([int]$j.port_base) }
-          break
-        } catch { Start-Sleep -Milliseconds 50 }
-      }
+      try { $j = Get-Content $mf.FullName -Raw -ErrorAction Stop | ConvertFrom-Json; if ($j -and $j.port_base) { $used.Add([int]$j.port_base) } } catch { }
     }
-    $pb = [int]$cfg.port_base_start; if (-not $pb) { $pb = 20000 }
-    while ($used -contains $pb) { $pb += 10 }
-    $portBase = $pb
+    if ($old -and $old.port_base) { $portBase = [int]$old.port_base }
+    else {
+      $pb = [int]$cfg.port_base_start; if (-not $pb) { $pb = 20000 }
+      while ($used -contains $pb) { $pb += 10 }
+      $portBase = $pb
+    }
+    $reg[$Id] = $portBase
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($reg | ConvertTo-Json -Compress))
+    $portsLock.SetLength(0); $portsLock.Position = 0; $portsLock.Write($bytes, 0, $bytes.Length); $portsLock.Flush()
   }
-  # Stub meta (id, port_base, started): visible to every later dispatch while this worker is
-  # still starting. The full meta replaces it after the worker is launched.
+  # Stub meta (id, port_base, started) so status/guards see the task while the worker is still starting;
+  # the full meta replaces it after the worker is launched.
   $stubFile = Join-Path $logsDir "$Id.meta.json"
   $stubTmp = "$stubFile.tmp"
   ([ordered]@{ id = $Id; port_base = $portBase; started = (Get-Date).ToString('o') } | ConvertTo-Json) |
     Set-Content $stubTmp -Encoding utf8
-  [IO.File]::Copy($stubTmp, $stubFile, $true)
-  Remove-Item $stubTmp -Force
+  if (Test-Path $stubFile) { [IO.File]::Replace($stubTmp, $stubFile, [NullString]::Value) } else { [IO.File]::Move($stubTmp, $stubFile) }
 } finally {
   if ($portsLock) { $portsLock.Dispose() }
 }
@@ -142,7 +145,7 @@ $prompt = "Read the task brief at $($brief.Replace('\', '/')) and carry it out c
 
 # Snapshot scope and check command now: the worker can edit its brief, so verify.ps1 must not trust it later.
 # A retry keeps the original snapshot (the dead worker may have edited the brief).
-if ($Retry -and $old -and $old.PSObject.Properties['check_cmd']) { $checkCmd = $old.check_cmd; $scope = @($old.scope) }
+if ($Retry -and $old -and $old.PSObject.Properties['check_cmd']) { $checkCmd = Get-TaskCheckCommand $orch $Id $old; $scope = @($old.scope) }
 else { $checkCmd = Get-CheckCommand $brief }
 if ($checkCmd) {
   $first = ($checkCmd.Trim() -split '[\s(]+')[0]
@@ -154,7 +157,7 @@ if ($checkCmd) {
 
 $meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).ToString('o'); pid = $null; conv = $null
   workdir = $workdir; worktree = [bool]$Worktree; branch = $branch; readonly = [bool]$ReadOnly; port_base = $portBase
-  scope = @($scope); check_cmd = $checkCmd
+  scope = @($scope | ForEach-Object { [string]$_ }); check_cmd = $(if ($checkCmd) { [string]$checkCmd } else { $null })
   base_sha = if (Test-GitRepo $workdir) { (git -C $workdir rev-parse HEAD 2>$null) } else { $null }
   retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
 

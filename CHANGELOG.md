@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.5 (2026-12-06)
+
+### Added
+- **Mock worker** (`tests/_lib/mock-worker.ps1`): a fake CLI agent driven by a `Mock:` line in the brief
+  (`ok`, `badscope`, `commit`, `tamper`, `stdout`, `noresult`, `hang`, `blocked`; `--model bad` fails so fallbacks
+  can be tested), plus a shared test harness (`tests/_lib/harness.ps1`).
+- **End-to-end tests:** `test-flow.ps1` (check pass/fail, scope violations, result recovery from stdout, read-only,
+  tampered brief, scope guard, blocked) and `test-lifecycle.ps1` (cancel with kill-tree, model fallback, dead-worker
+  retry, worktree integrate, worker commits, integrate refusal and discard, failing commit hook).
+- **Test runner** `tests/run.ps1` and **GitHub Actions CI** (`.github/workflows/test.yml`): Windows with PowerShell 7
+  and 5.1 (required), Ubuntu and macOS (experimental).
+
+### Fixed
+- **Claude CLI workers couldn't run any command in write mode** (`acceptEdits` refuses the shell in `-p` mode), so
+  they could never run their own `Done-when` check. They now get `--allowedTools Bash,PowerShell`.
+- **Parallel dispatches could still share a port** when a task record was being rewritten at the same moment.
+  Reservations now live in `.orch/logs/ports.lock` itself, read and written only under the lock; task records
+  are written atomically.
+- **Parallel first dispatches in a new project** could fail creating `board.md`/`messages.md`.
+- **Retrying a dead worker failed on Windows PowerShell 5.1** when the brief had no check command (5.1 stored
+  "no command" as `{}`).
+- Worker logs are UTF-8 on Windows PowerShell 5.1 too (they were mixed UTF-16/UTF-8).
 ## 0.2.4 (2026-12-06)
 
 ### Fixed

@@ -73,10 +73,14 @@ function Get-OrchDir([string]$Root) { Join-Path (Resolve-Path $Root).Path '.orch
 function Initialize-Orch([string]$orch) {
   foreach ($d in 'tasks', 'results', 'logs') { New-Item -ItemType Directory -Force (Join-Path $orch $d) | Out-Null }
   foreach ($f in 'board.md', 'messages.md') {
-    $p = Join-Path $orch $f; if (-not (Test-Path $p)) { Set-Content $p "# $f`n" -Encoding utf8 }
+    $p = Join-Path $orch $f
+    if (-not (Test-Path $p)) {
+      # parallel first dispatches race here: CreateNew lets exactly one of them create the file
+      try { $s = [IO.File]::Open($p, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write); $b = [Text.Encoding]::UTF8.GetBytes("# $f`n"); $s.Write($b, 0, $b.Length); $s.Dispose() } catch { }
+    }
   }
   $h = Join-Path $orch 'HANDOFF.md'
-  if (-not (Test-Path $h)) { Copy-Item "$script:SkillDir/handoff-template.md" $h }
+  if (-not (Test-Path $h)) { try { Copy-Item "$script:SkillDir/handoff-template.md" $h -ErrorAction Stop } catch { } }
 }
 
 function Write-Event([string]$orch, [hashtable]$e) {
@@ -89,7 +93,15 @@ function Get-Meta([string]$orch, [string]$id) {
   if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json }
 }
 function Save-Meta([string]$orch, $meta) {
-  $meta | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $orch "logs/$($meta.id).meta.json") -Encoding utf8
+  # atomic: write a temp file, then swap it in, so a concurrent reader never sees a half-written or empty meta
+  $f = Join-Path $orch "logs/$($meta.id).meta.json"
+  $tmp = "$f.$PID.tmp"
+  $meta | ConvertTo-Json -Depth 5 | Set-Content $tmp -Encoding utf8
+  for ($i = 0; $i -lt 20; $i++) {
+    try { if (Test-Path $f) { [IO.File]::Replace($tmp, $f, [NullString]::Value) } else { [IO.File]::Move($tmp, $f) }; return }
+    catch { Start-Sleep -Milliseconds 50 }
+  }
+  Move-Item $tmp $f -Force
 }
 
 function ConvertTo-RelPath([string]$p) {
@@ -124,7 +136,7 @@ function Get-TaskScope([string]$orch, [string]$id, $meta) {
 }
 function Get-TaskCheckCommand([string]$orch, [string]$id, $meta) {
   if (-not $meta) { $meta = Get-Meta $orch $id }
-  if ($meta -and $meta.PSObject.Properties['check_cmd']) { return $meta.check_cmd }
+  if ($meta -and $meta.PSObject.Properties['check_cmd']) { $c = $meta.check_cmd; return $(if ($c -is [string] -and $c) { $c } else { $null }) }   # Windows PowerShell 5.1 may have stored "no command" as {}
   Get-CheckCommand (Join-Path $orch "tasks/$id.md")
 }
 

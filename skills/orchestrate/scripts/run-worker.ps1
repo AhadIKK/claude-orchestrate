@@ -2,6 +2,9 @@
 param([Parameter(Mandatory)][string]$Job)
 . "$PSScriptRoot/lib.ps1"
 $j = Get-Content $Job -Raw | ConvertFrom-Json
+# Windows PowerShell 5.1 writes *>> redirection as UTF-16 unless told otherwise; keep the log UTF-8 like the
+# lines Add-Content appends (redirection honours this default since 5.1; pwsh 7 is UTF-8 already).
+$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
 
 # If the worker could not write its result file (e.g. a read-only agent), recover the result block from its output.
 function Save-ResultFromLog {

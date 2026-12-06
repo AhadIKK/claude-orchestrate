@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]   # PowerShell 7 and Windows PowerShell 5.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        shell: ${{ matrix.shell }}
+        run: ./tests/run.ps1
+
+  unix:
+    # macOS/Linux support is still experimental (see README "Known limitations"): these jobs report
+    # progress on the port but don't fail the workflow yet.
+    name: ${{ matrix.os }} (pwsh, experimental)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        shell: pwsh
+        run: ./tests/run.ps1

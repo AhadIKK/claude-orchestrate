@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.5-8a90a2">
 </p>
 
 <p align="center">
@@ -177,6 +177,21 @@ Add `.orch/` to your `.gitignore` (`doctor` reminds you).
   These aren't documented public APIs and may change with app updates; each call degrades gracefully when it fails.
   Conversations appear in the Agent Manager as `orch-<task-id>`.
 
+## Testing
+
+The scripts are covered by a test suite that needs no real agent: `tests/_lib/mock-worker.ps1` is registered as
+agent `mock` and does whatever its brief's `Mock:` line says (`ok`, `badscope`, `commit`, `tamper`, `stdout`,
+`noresult`, `hang`, `blocked`). The tests drive the real scripts end to end: dispatch, wait, verify, scope audit,
+read-only, cancel, auto-retry, model fallback, worktrees and integrate. They use a throwaway config through
+`ORCH_USER_CONFIG`, so your own settings are never touched.
+
+```powershell
+pwsh -File tests/run.ps1            # PowerShell 7
+powershell -File tests/run.ps1      # Windows PowerShell 5.1
+```
+
+CI runs the suite on every push and pull request: on Windows with both shells (required), and on Ubuntu and
+macOS (experimental until the macOS/Linux port lands).
 ## Known limitations
 
 Being upfront about what it can't do yet:
@@ -207,8 +222,6 @@ Good places to contribute, roughly in order of value:
   `pwsh`, and run the test flow end to end.
 - [ ] **Verify the optional CLI workers** against current Codex, Gemini CLI and Aider releases, and add more
   (Cursor CLI, Qwen Code, Goose).
-- [ ] **Automated test suite:** started in `tests/` (dispatch, lib, verify, wait run without real agents);
-  still needed: a reusable mock worker, cancel/integrate coverage and a CI workflow.
 - [ ] **Smarter routing:** use `events.jsonl` history (pass rate, time and tokens per agent and model) to pick
   the worker for each kind of task.
 - [ ] **Task dependencies:** `Depends-on:` in briefs so a task starts automatically when its inputs are verified.
@@ -219,8 +232,8 @@ Good places to contribute, roughly in order of value:
 - [ ] **Other advisors:** let Codex or Gemini CLI play the advisor role with the same `.orch/` protocol.
 
 Already done: independent verification and scope audit, liveness with auto-retry and real cancel, worktree
-isolation and merge, review panel, dashboard, run report, preflight, per-task ports and scratch folders, and
-Antigravity force-stop, live status and token counts.
+isolation and merge, review panel, dashboard, run report, preflight, per-task ports and scratch folders,
+Antigravity force-stop, live status and token counts, and an automated test suite with a mock worker and CI.
 
 Issues and PRs are welcome. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
