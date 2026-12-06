@@ -12,7 +12,21 @@ $orch = Join-Path $Root '.orch'
 $brief = Join-Path $orch "tasks/$Id.md"
 $meta = Get-Meta $orch $Id
 if (-not $meta) { throw "No dispatch record for '$Id'." }
-$workdir = if ($meta.workdir -and (Test-Path $meta.workdir)) { $meta.workdir } else { $Root }
+$wtMissing = $null
+if ($meta.workdir -and (Test-Path $meta.workdir)) { $workdir = $meta.workdir }
+elseif ($meta.worktree) { $wtMissing = if ($meta.workdir) { "$($meta.workdir)" } else { '(no workdir recorded)' }; $workdir = $null }
+else { $workdir = $Root }
+
+if ($wtMissing) {
+  # a worktree task's results live only in its worktree: checking the repo root instead would be meaningless
+  $check = "CHECK: FAIL (worktree missing: $wtMissing)"
+  $scopeLine = 'SCOPE: unknown (worktree missing)'
+  $lines = @($check, $scopeLine)
+  $lines | Set-Content (Join-Path $orch "results/$Id.check") -Encoding utf8
+  Write-Event $orch @{ ev = 'verify'; id = $Id; check = $check; scope = $scopeLine }
+  $lines
+  return
+}
 
 # ---------- CHECK ----------
 $check = 'CHECK: none (no `command` on the Done-when line)'
@@ -64,7 +78,11 @@ if (-not $meta.worktree) {
     if (-not (Test-Path $r) -or (Get-Item $r).LastWriteTime -ge $started) { $others += @(Get-TaskScope $orch $m.id $m) }
   }
 }
-$changed = @(Get-ChangedFiles $workdir $started $cfg -AllGitChanges:([bool]$meta.worktree))
+# worktree tasks: also audit what the worker committed on its branch since dispatch. Not in the shared tree,
+# where the advisor commits too and those commits are not the worker's.
+$baseSha = if ($meta.worktree -and $meta.PSObject.Properties['base_sha'] -and $meta.base_sha) { "$($meta.base_sha)".Trim() } else { '' }
+$changed = @(Get-ChangedFiles $workdir $started $cfg -AllGitChanges:([bool]$meta.worktree) -BaseSha $baseSha)
+$gitErr = $script:ChangedFilesError
 $declared = @()
 if (Test-Path $resFile) {
   $fl = (Get-Content $resFile | Where-Object { $_ -match '^FILES:' } | Select-Object -First 1) -replace '^FILES:\s*', ''
@@ -75,6 +93,9 @@ $outside = @(($changed + $declared) | Sort-Object -Unique | Where-Object {
 $scopeLine = if ($outside.Count) {
   $list = ($outside | Select-Object -First 8) -join ', '; if ($outside.Count -gt 8) { $list += " (+$($outside.Count - 8) more)" }
   if ($meta.readonly) { "SCOPE: VIOLATION read-only task changed: $list" } else { "SCOPE: OUTSIDE scope: $list" }
+} elseif ($gitErr) {
+  $e = ("$gitErr" -replace '\s+', ' ').Trim(); if ($e.Length -gt 150) { $e = $e.Substring(0, 150) }
+  "SCOPE: unknown (git error: $e)"
 } else { "SCOPE: ok ($($changed.Count) changed file(s)$(if ($meta.worktree) { ' in worktree' }))" }
 
 $lines = @($check, $scopeLine)

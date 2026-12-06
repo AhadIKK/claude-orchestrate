@@ -49,7 +49,9 @@ function Show-Result([string]$id, $st) {
   }
   if ($st.State -ne 'cancelled') {
     $chk = Join-Path $orch "results/$id.check"
-    if (-not (Test-Path $chk)) { & "$PSScriptRoot/verify.ps1" -Id $id -Root $Root } else { Get-Content $chk }
+    # re-verify when the result was rewritten after the last check (a stale check would describe the old result)
+    $stale = -not (Test-Path $chk) -or ((Test-Path $res) -and (Get-Item $res).LastWriteTimeUtc -gt (Get-Item $chk).LastWriteTimeUtc)
+    if ($stale) { & "$PSScriptRoot/verify.ps1" -Id $id -Root $Root } else { Get-Content $chk }
   }
 }
 

@@ -9,13 +9,17 @@ $cfg = Get-OrchConfig
 $orch = Get-OrchDir $Root
 $meta = Get-Meta $orch $Id
 if (-not $meta) { throw "No dispatch record for '$Id'." }
+$state = (Get-TaskState $orch $Id $cfg).State
+if ($state -eq 'cancelled') { "ALREADY CANCELLED $Id"; return }
+# A finished task keeps its result (SUMMARY/FILES/check); only leftover processes are stopped.
+$finished = $state -in 'done', 'blocked', 'failed'
 $note = ''
 if ($meta.pid -and (Test-ProcessAlive $meta.pid)) {
   if ($script:OnWindows) { taskkill /PID $meta.pid /T /F 2>&1 | Out-Null }
   else { Get-Process | Where-Object { $_.Parent.Id -eq $meta.pid } | Stop-Process -Force -ErrorAction SilentlyContinue; Stop-Process -Id $meta.pid -Force }
   for ($i = 0; $i -lt 20 -and (Test-ProcessAlive $meta.pid); $i++) { Start-Sleep -Milliseconds 250 }
   $note = if (Test-ProcessAlive $meta.pid) { 'kill sent but process still alive; check Task Manager' } else { 'worker process tree killed' }
-} elseif ($meta.conv) {
+} elseif ($meta.conv -and -not $finished) {
   try {
     $c = Connect-Agy $cfg -NoStart
     $r = $null
@@ -27,6 +31,11 @@ if ($meta.pid -and (Test-ProcessAlive $meta.pid)) {
     }
   } catch { $note = "could not reach Antigravity ($($_.Exception.Message)); stop it in Agent Manager" }
 } else { $note = 'worker was not running' }
+if ($finished) {
+  Write-Event $orch @{ ev = 'cancel'; id = $Id; note = "already $state; $note" }
+  "NOT CANCELLED ${Id}: it already finished ($state); result kept" + $(if ($note -ne 'worker was not running') { " (leftover: $note)" } else { '' })
+  return
+}
 @"
 STATUS: cancelled
 SUMMARY: $Reason. $note.

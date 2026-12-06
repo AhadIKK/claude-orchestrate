@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.4 (2026-12-06)
+
+### Fixed
+- **Parallel dispatches can't share ports:** the port block is reserved under an exclusive lock
+  (`.orch/logs/ports.lock`) and published as a stub record before the worker starts. If dispatch fails, the
+  stub is rolled back, so it never looks like a running task.
+- **Half-written results don't count as finished:** a result needs both `STATUS:` and `SUMMARY:`; `wait`
+  re-verifies when a result file is newer than its check.
+- **Scope audit:** exact non-ASCII paths (`core.quotepath=false`, `-z`), a git error reports `SCOPE: unknown`
+  instead of `SCOPE: ok`, and for worktree tasks files the worker *committed* are audited too (`base_sha`).
+  Projects without git still fall back to a file scan.
+- `verify` no longer runs the check in the main tree when a task's worktree is gone; it reports it.
+- A re-dispatch deletes stale per-task files (Antigravity state, token cache, old verify scripts).
+- `cancel` on a task that already finished keeps its result and only stops leftover processes.
+
+### Changed
+- Read-only workers may run commands (tests, builds, linters); the Claude CLI keeps its shell in read-only mode.
+- The worker contract now forbids commits: the advisor commits (`integrate.ps1` for worktrees).
+- `ORCH_USER_CONFIG` overrides the user config path (used by the tests).
+
+### Added
+- Test suite in `tests/` (dispatch ports, lib, verify, wait), each runs on PowerShell 5.1 and 7 with no real agents:
+  `Get-ChildItem tests/*.ps1 | % { pwsh -NoProfile -File $_ }`.
 ## 0.2.3 (2026-12-06)
 
 ### Fixed

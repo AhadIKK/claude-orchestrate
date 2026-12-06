@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-8a90a2">
 </p>
 
 <p align="center">
@@ -207,8 +207,8 @@ Good places to contribute, roughly in order of value:
   `pwsh`, and run the test flow end to end.
 - [ ] **Verify the optional CLI workers** against current Codex, Gemini CLI and Aider releases, and add more
   (Cursor CLI, Qwen Code, Goose).
-- [ ] **Automated test suite:** a mock worker so dispatch, wait, verify, cancel and integrate can run in CI
-  without any real agent.
+- [ ] **Automated test suite:** started in `tests/` (dispatch, lib, verify, wait run without real agents);
+  still needed: a reusable mock worker, cancel/integrate coverage and a CI workflow.
 - [ ] **Smarter routing:** use `events.jsonl` history (pass rate, time and tokens per agent and model) to pick
   the worker for each kind of task.
 - [ ] **Task dependencies:** `Depends-on:` in briefs so a task starts automatically when its inputs are verified.

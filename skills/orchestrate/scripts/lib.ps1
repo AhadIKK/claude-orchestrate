@@ -6,6 +6,7 @@ $script:SkillDir  = Split-Path $PSScriptRoot -Parent
 $script:PsExe     = (Get-Process -Id $PID).Path
 $script:GitExe    = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 $script:GitErr    = @()
+$script:ChangedFilesError = $null
 
 # Wraps git so its stderr (e.g. "LF will be replaced by CRLF" warnings) never becomes a terminating error
 # under $ErrorActionPreference = 'Stop' in Windows PowerShell 5.1. stdout is returned; stderr lines go to
@@ -13,12 +14,18 @@ $script:GitErr    = @()
 function git {
   if (-not $script:GitExe) { throw 'git is not installed or not on PATH.' }
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  $prevEnc = $null
+  try { $prevEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
   $err = New-Object System.Collections.Generic.List[string]
   try {
     & $script:GitExe @args 2>&1 | ForEach-Object {
       if ($_ -is [System.Management.Automation.ErrorRecord]) { $err.Add("$_") } else { $_ }
     }
-  } finally { $ErrorActionPreference = $eap; $script:GitErr = @($err) }
+  } finally {
+    $ErrorActionPreference = $eap
+    $script:GitErr = @($err)
+    if ($prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch {} }
+  }
 }
 
 function Find-Exe([string[]]$Names) {   # PATH first, then common per-user install folders not always on PATH
@@ -45,7 +52,7 @@ function X([string]$p) {   # expand %VAR% and a leading ~
 
 function Get-OrchConfig {
   $cfg = Get-Content "$script:SkillDir/config.json" -Raw | ConvertFrom-Json
-  $user = Join-Path $HOME '.claude/orchestrate.config.json'      # survives plugin updates
+  $user = if ($env:ORCH_USER_CONFIG) { $env:ORCH_USER_CONFIG } else { Join-Path $HOME '.claude/orchestrate.config.json' }   # survives plugin updates; tests point ORCH_USER_CONFIG elsewhere
   if (Test-Path $user) {
     $u = Get-Content $user -Raw | ConvertFrom-Json
     foreach ($p in $u.PSObject.Properties) {
@@ -149,6 +156,13 @@ function Get-LastActivity([string]$orch, $meta, $cfg) {
   ($times | Measure-Object -Maximum).Maximum
 }
 
+function Test-ResultComplete([string]$resPath) {
+  if (-not (Test-Path $resPath)) { return $false }
+  $lines = @(Get-Content $resPath -ErrorAction SilentlyContinue)
+  [bool](($lines | Where-Object { $_ -match '^STATUS:' } | Select-Object -First 1) -and
+         ($lines | Where-Object { $_ -match '^SUMMARY:' } | Select-Object -First 1))
+}
+
 # State of one task: pending | running | stalled | dead | done | blocked | failed | cancelled
 function Get-TaskState([string]$orch, [string]$id, $cfg) {
   $res = Join-Path $orch "results/$id.md"
@@ -156,8 +170,8 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
   $o = [ordered]@{ Id = $id; State = 'pending'; Agent = ''; Model = ''; Started = $null; IdleMin = 0; Meta = $meta }
   if ($meta) { $o.Agent = $meta.agent; $o.Model = $meta.model; $o.Started = [datetime]$meta.started }
   if (Test-Path (Join-Path $orch "logs/$id.cancelled")) { $o.State = 'cancelled'; return [pscustomobject]$o }
-  if (Test-Path $res) {
-    $st = (Get-Content $res -TotalCount 3 | Where-Object { $_ -match '^STATUS:' } | Select-Object -First 1) -replace '^STATUS:\s*', ''
+  if (Test-ResultComplete $res) {
+    $st = (Get-Content $res -ErrorAction SilentlyContinue | Where-Object { $_ -match '^STATUS:' } | Select-Object -First 1) -replace '^STATUS:\s*', ''
     $o.State = if ($st -match '^(done|blocked|failed|cancelled)') { $Matches[1] } else { 'done' }
     return [pscustomobject]$o
   }
@@ -178,7 +192,7 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
         if (-not $prev -or [int]$prev.steps -ne $steps) { $prev = [pscustomobject]@{ steps = $steps; since = (Get-Date).ToString('o') }; $prev | ConvertTo-Json | Set-Content $sf -Encoding utf8 }
         $idle = ((Get-Date) - [datetime]$prev.since).TotalMinutes; $o.IdleMin = [int]$idle
         $age = ((Get-Date) - [datetime]$meta.started).TotalMinutes
-        if ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE' -and $age -ge 1 -and -not (Test-Path $res)) { $o.State = 'dead' }
+        if ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE' -and $age -ge 1 -and -not (Test-ResultComplete $res)) { $o.State = 'dead' }
         elseif ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE') { $o.State = 'running' }
         else { $o.State = if ($idle -ge $cfg.dead_minutes) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' } }
       } catch {}
@@ -281,23 +295,78 @@ function Get-AgyTokens([string]$orch, $meta, $cfg) {
   [pscustomobject]$t
 }
 
+function Test-GitIgnoredPath([string]$rel, [string[]]$ign) {
+  foreach ($ig in $ign) {
+    if ($rel -eq $ig -or $rel.StartsWith("$ig/") -or $rel -match "(^|/)$([regex]::Escape($ig))/") { return $true }
+  }
+  return $false
+}
+
+function Set-ChangedFilesGitError {
+  $script:ChangedFilesError = if (@($script:GitErr).Count) { ($script:GitErr -join "`n") } else { "git exited $LASTEXITCODE" }
+}
+
 # Files changed in a directory since a time (git-aware; respects .gitignore and the ignore list).
-function Get-ChangedFiles([string]$dir, [datetime]$since, $cfg, [switch]$AllGitChanges) {
-  $ign = @($cfg.ignore)
-  if (Test-GitRepo $dir) {
-    $paths = git -C $dir status --porcelain -uall 2>$null | ForEach-Object {
-      $p = $_.Substring(3); if ($p -match ' -> ') { $p = ($p -split ' -> ')[1] }; $p.Trim('"')
+function Get-ChangedFiles([string]$dir, [datetime]$since, $cfg, [switch]$AllGitChanges, [string]$BaseSha) {
+  $script:ChangedFilesError = $null
+  $ign = if ($cfg -and $cfg.ignore) { @($cfg.ignore | Where-Object { $_ }) } else { @() }
+
+  $hasGit = $false; $d = $dir
+  while ($d -and -not $hasGit) { $hasGit = Test-Path (Join-Path $d '.git'); $d = Split-Path $d -Parent }
+  if (-not $hasGit) {
+    # not a git project at all: fall back to modification times (a broken .git still goes to git and reports an error)
+    Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 20000 | ForEach-Object {
+      $rel = $_.FullName.Substring($dir.Length).TrimStart('\', '/').Replace('\', '/')
+      if (-not (Test-GitIgnoredPath $rel $ign) -and $_.LastWriteTime -ge $since) { $rel }
     }
-  } else {
-    $paths = Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 20000 | ForEach-Object {
-      $_.FullName.Substring($dir.Length).TrimStart('\', '/')
+    return
+  }
+  $raw = git -C $dir -c core.quotepath=false status --porcelain -z -uall
+  if ($LASTEXITCODE -ne 0) { Set-ChangedFilesGitError; return }
+
+  $statusPaths = New-Object System.Collections.Generic.List[string]
+  if ($raw) {
+    $entries = ($raw -join "`n") -split "`0"
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+      $e = $entries[$i]
+      if (-not $e -or $e.Length -lt 4) { continue }
+      $xy = $e.Substring(0, 2)
+      $statusPaths.Add($e.Substring(3))
+      if ($xy[0] -eq 'R' -or $xy[1] -eq 'R' -or $xy[0] -eq 'C' -or $xy[1] -eq 'C') { $i++ }
     }
   }
-  foreach ($p in $paths) {
+
+  $diffPaths = New-Object System.Collections.Generic.List[string]
+  if ($BaseSha -and $BaseSha.Trim()) {
+    $sha = $BaseSha.Trim()
+    $null = git -C $dir rev-parse --verify "$sha^{commit}"
+    if ($LASTEXITCODE -eq 0) {
+      $null = git -C $dir rev-parse --verify HEAD
+      if ($LASTEXITCODE -eq 0) {
+        $diffRaw = git -C $dir -c core.quotepath=false diff --name-only -z $sha HEAD
+        if ($LASTEXITCODE -ne 0) { Set-ChangedFilesGitError; return }
+        if ($diffRaw) {
+          foreach ($dp in (($diffRaw -join "`n") -split "`0")) {
+            if ($dp) { $diffPaths.Add($dp) }
+          }
+        }
+      }
+    }
+  }
+
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+  foreach ($p in $statusPaths) {
     $rel = $p.Replace('\', '/')
-    if ($ign | Where-Object { $rel -eq $_ -or $rel.StartsWith("$_/") -or $rel -match "(^|/)$([regex]::Escape($_))/" }) { continue }
+    if (Test-GitIgnoredPath $rel $ign) { continue }
     $full = Join-Path $dir $rel
-    if ($AllGitChanges -or -not (Test-Path $full) -or (Get-Item $full -Force).LastWriteTime -ge $since) { $rel }
+    if ($AllGitChanges -or -not (Test-Path -LiteralPath $full) -or (Get-Item -LiteralPath $full -Force).LastWriteTime -ge $since) {
+      if ($seen.Add($rel)) { $rel }
+    }
+  }
+  foreach ($p in $diffPaths) {
+    $rel = $p.Replace('\', '/')
+    if (Test-GitIgnoredPath $rel $ign) { continue }
+    if ($seen.Add($rel)) { $rel }
   }
 }
 

@@ -43,7 +43,12 @@ if (-not $Force) {
     }
   }
 }
-foreach ($f in $result, "$orch/results/$Id.check", "$orch/logs/$Id.cancelled") { if (Test-Path $f) { Remove-Item $f -Force } }
+# Derived per-task files are always rebuilt by the new run; stale copies (an old verify script
+# could still hold the previous Done-when command) must never leak into a (re)dispatch.
+$stale = @($result, "$orch/results/$Id.check", "$orch/logs/$Id.cancelled",
+  "$orch/logs/$Id.agystate.json", "$orch/logs/$Id.tokens.json",
+  "$orch/logs/$Id.verify.ps1", "$orch/logs/$Id.verify.out", "$orch/logs/$Id.verify.out.err")
+foreach ($f in $stale) { if (Test-Path $f) { Remove-Item $f -Force } }
 
 # ---- work directory (shared tree or isolated worktree) ----
 $workdir = $Root; $branch = $null
@@ -68,11 +73,65 @@ $body = (Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2 | 
 $rule = if ($ReadOnly) { 'This is a READ-ONLY task: you may read anything and run commands (tests, builds, linters), but do not create, edit or delete any file except your result file; put any scratch output in the scratch folder below. If you are not allowed to write files at all, print the result block below as your final message instead.' }
         else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
 $limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
-# runtime isolation: a unique 10-port block and scratch folder per task (stable across retries)
-$portBase = if ($old -and $old.port_base) { [int]$old.port_base } else {
-  $used = @(Get-ChildItem "$orch/logs" -Filter '*.meta.json' -ErrorAction SilentlyContinue | ForEach-Object { [int](Get-Content $_.FullName -Raw | ConvertFrom-Json).port_base })
-  $pb = [int]$cfg.port_base_start; if (-not $pb) { $pb = 20000 }
-  while ($used -contains $pb) { $pb += 10 }; $pb }
+# runtime isolation: a unique 10-port block and scratch folder per task (stable across retries).
+# The registry is the set of *.meta.json files, so picking a block and publishing the stub must
+# happen under one exclusive lock: parallel dispatches otherwise read the same set (workers have
+# not written their metas yet) and all pick the same port.
+$logsDir = Join-Path $orch 'logs'
+$lockPath = Join-Path $logsDir 'ports.lock'
+$deadline = (Get-Date).AddSeconds(10)
+$portsLock = $null
+while (-not $portsLock) {
+  try {
+    $portsLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  } catch {
+    if ((Get-Date) -ge $deadline) {
+      throw "Timed out after 10 s waiting for the port reservation lock '$lockPath'. Another dispatch is still holding it; retry when it finishes."
+    }
+    Start-Sleep -Milliseconds 100
+  }
+}
+try {
+  $cur = $null
+  try { $cur = Get-Meta $orch $Id } catch { }
+  $portBase = $null
+  if ($cur -and $cur.PSObject.Properties['port_base'] -and $cur.port_base) { $portBase = [int]$cur.port_base }
+  if (-not $portBase) {
+    $used = New-Object System.Collections.Generic.List[int]
+    foreach ($mf in Get-ChildItem $logsDir -Filter '*.meta.json' -ErrorAction SilentlyContinue) {
+      # another dispatch's Save-Meta can be mid-write; retry briefly rather than miss its port
+      for ($i = 0; $i -lt 5; $i++) {
+        try {
+          $j = Get-Content $mf.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
+          if ($j -and $j.PSObject.Properties['port_base'] -and $j.port_base) { $used.Add([int]$j.port_base) }
+          break
+        } catch { Start-Sleep -Milliseconds 50 }
+      }
+    }
+    $pb = [int]$cfg.port_base_start; if (-not $pb) { $pb = 20000 }
+    while ($used -contains $pb) { $pb += 10 }
+    $portBase = $pb
+  }
+  # Stub meta (id, port_base, started): visible to every later dispatch while this worker is
+  # still starting. The full meta replaces it after the worker is launched.
+  $stubFile = Join-Path $logsDir "$Id.meta.json"
+  $stubTmp = "$stubFile.tmp"
+  ([ordered]@{ id = $Id; port_base = $portBase; started = (Get-Date).ToString('o') } | ConvertTo-Json) |
+    Set-Content $stubTmp -Encoding utf8
+  [IO.File]::Copy($stubTmp, $stubFile, $true)
+  Remove-Item $stubTmp -Force
+} finally {
+  if ($portsLock) { $portsLock.Dispose() }
+}
+# If anything below fails, don't leave the stub behind (it would look like a running task and hold the id):
+# put back the previous record, or remove it.
+$script:StubPending = $true
+trap {
+  if ($script:StubPending) {
+    if ($old) { Save-Meta $orch $old } else { Remove-Item (Join-Path $logsDir "$Id.meta.json") -Force -ErrorAction SilentlyContinue }
+  }
+  break
+}
 $tmp = Join-Path $orch "tmp/$Id"; New-Item -ItemType Directory -Force $tmp | Out-Null
 $env:ORCH_PORT_BASE = "$portBase"; $env:ORCH_TMP = $tmp; $env:ORCH_TASK_ID = $Id   # inherited by CLI workers
 $c = (Get-Content "$script:SkillDir/contract.md" -Raw).Replace('{AGENT}', $Agent).Replace('{ID}', $Id).
@@ -154,7 +213,7 @@ else {
   $handle = "pid=$($p.Id)" + $(if ($models.Count -gt 1) { " fallback=$($models[1])" } else { '' })
 }
 
-Save-Meta $orch ([pscustomobject]$meta)
+Save-Meta $orch ([pscustomobject]$meta); $script:StubPending = $false
 Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
 "DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' }) +
   $(if ($checkCmd) { " check=``$checkCmd``" } else { ' check=none' })
