@@ -15,7 +15,7 @@ $live = @($tasks | Where-Object { $_.State -in 'running', 'stalled' })
 if ($live.Count) {
   "`n### Workers still running: do NOT reuse these ids or touch their scope"
   $live | ForEach-Object {
-    $sc = (Get-Scope (Join-Path $orch "tasks/$($_.Id).md")) -join ', '
+    $sc = (Get-TaskScope $orch $_.Id $_.Meta) -join ', '
     "- $($_.Id) | $($_.Agent) | $($_.State), idle $($_.IdleMin)m | scope: $sc$(if ($_.Meta.worktree) { ' (worktree)' })"
   }
 }

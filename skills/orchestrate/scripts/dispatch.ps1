@@ -6,6 +6,7 @@ Dispatch a task brief to a worker agent (non-blocking).
   -Worktree run in an isolated git worktree on branch orch/<Id> (merge later with integrate.ps1)
   -ReadOnly worker must not edit files (enforced for oc/codex/claude, contract-only for others)
   -Force    skip the running-task and scope-overlap guards
+  -Strict   fail dispatch if brief linting finds any problem
 Prints: DISPATCHED <agent> <id> <model> <handle>
 #>
 param(
@@ -16,7 +17,8 @@ param(
   [switch]$Worktree,
   [switch]$ReadOnly,
   [switch]$Force,
-  [switch]$Retry
+  [switch]$Retry,
+  [switch]$Strict
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/lib.ps1"
@@ -30,6 +32,61 @@ if (-not (Test-Path $brief)) { throw "Brief not found: $brief" }
 $result = Join-Path $orch "results/$Id.md"
 $old = Get-Meta $orch $Id
 
+function Get-BodyField([string[]]$lines, [string]$name) {
+  $line = $lines | Where-Object { $_ -match "^\s*\**$name\**\s*:" } | Select-Object -First 1
+  if ($line) { ($line -replace "^\s*\**$name\**\s*:\s*\**", '').Trim() }
+}
+
+function Get-BriefLintProblems([string]$bodyText, [bool]$isReadOnly) {
+  $problems = New-Object System.Collections.Generic.List[string]
+  $lines = @($bodyText -split "`r?`n")
+
+  if (-not (Get-BodyField $lines 'Goal')) {
+    $problems.Add('no Goal: line')
+  }
+
+  $dw = Get-BodyField $lines 'Done[- ]when'
+  if (-not $isReadOnly -and -not $dw) {
+    $problems.Add('Done-when: line missing')
+  }
+  if ($dw) {
+    $spans = [regex]::Matches($dw, '`([^`]+)`')
+    if ($spans.Count -gt 1) {
+      $problems.Add("Done-when has $($spans.Count) backticked spans (expected at most 1)")
+    }
+    if ($spans.Count -ge 1) {
+      $cmd = $spans[0].Groups[1].Value
+      if ($cmd -match '&&|\|\|') {
+        $problems.Add('Done-when check command contains && or || (breaks Windows PowerShell 5.1)')
+      }
+    }
+  }
+
+  $nonEmpty = @($lines | Where-Object { $_.Trim() -ne '' }).Count
+  if ($nonEmpty -gt 25) {
+    $problems.Add("body has $nonEmpty non-empty lines (max 25)")
+  }
+
+  if (-not $isReadOnly) {
+    $rawScope = Get-BodyField $lines 'Scope'
+    if ($rawScope) {
+      foreach ($entry in ($rawScope -split '[,;]')) {
+        $rawItem = $entry.Trim().Trim('`', '"', "'")
+        if (-not $rawItem) { continue }
+        $norm = ($rawItem.Replace('\', '/') -replace '^\./', '').TrimEnd('/')
+        if ([IO.Path]::IsPathRooted($rawItem) -or $rawItem -match '^[a-zA-Z]:|^[/\\]|^~[/\\]' -or $norm -match '(^|/)\.\.(/|$)') {
+          $problems.Add("Scope path '$rawItem' is absolute or contains '..'")
+        }
+        if ($norm.ToLower() -match '(^|/)\.orch(/|$)') {
+          $problems.Add("Scope path '$rawItem' is inside .orch/")
+        }
+      }
+    }
+  }
+
+  return @($problems)
+}
+
 # ---- guards: never interfere with work that is still running (this session or an earlier one) ----
 $scope = if ($ReadOnly) { @('(read-only)') } else { @(Get-Scope $brief) }
 if (-not $Force) {
@@ -42,6 +99,19 @@ if (-not $Force) {
       if ($hit) { throw "Scope conflict with running task '$($t.Id)' ($($t.Agent), idle $($t.IdleMin)m): $hit. Wait, use -Worktree, or -Force." }
     }
   }
+}
+
+# ---- lint the brief body (above the Worker contract) before touching any state ----
+$rawBrief = Get-Content $brief -Raw
+$body = ($rawBrief -split "`r?`n---`r?`n## Worker contract", 2 | Select-Object -First 1)
+if ($null -eq $body) { $body = '' }
+$isReadOnly = [bool]($ReadOnly -or ($scope -contains '(read-only)'))
+$lintProblems = @(Get-BriefLintProblems $body $isReadOnly)
+foreach ($p in $lintProblems) {
+  Write-Warning "brief ${Id}: $p"
+}
+if ($Strict -and $lintProblems.Count -gt 0) {
+  throw "Brief '$Id' failed lint (-Strict): $($lintProblems -join '; ')"
 }
 # Derived per-task files are always rebuilt by the new run; stale copies (an old verify script
 # could still hold the previous Done-when command) must never leak into a (re)dispatch.
@@ -69,7 +139,6 @@ if ($Worktree) {
 }
 
 # ---- (re)write the worker contract onto the brief ----
-$body = (Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2 | Select-Object -First 1
 $rule = if ($ReadOnly) { 'This is a READ-ONLY task: you may read anything and run commands (tests, builds, linters), but do not create, edit or delete any file except your result file; put any scratch output in the scratch folder below. If you are not allowed to write files at all, print the result block below as your final message instead.' }
         else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
 $limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
@@ -217,6 +286,7 @@ else {
 }
 
 Save-Meta $orch ([pscustomobject]$meta); $script:StubPending = $false
+try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
 Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
 "DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' }) +
   $(if ($checkCmd) { " check=``$checkCmd``" } else { ' check=none' })

@@ -114,6 +114,8 @@ Then ask for it in plain words:
 | `/orchestrate:review [range] [focus]` | review panel on a diff, e.g. `/orchestrate:review HEAD~3..HEAD security` |
 | `/orchestrate:cancel <task-id>` | stop a worker and release its files |
 | `/orchestrate:report` | time, outcome, checks and worker tokens per task |
+| `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | merge a worktree task back (asks before discarding) |
+| `/orchestrate:clean [days] [--whatif]` | archive finished tasks out of `.orch/` |
 
 Claude drives the rest through the skill. The scripts live in `skills/orchestrate/scripts/` if you want to run
 them yourself: `dispatch`, `wait`, `verify`, `status -Watch`, `cancel`, `review`, `integrate`, `report`, `doctor`.

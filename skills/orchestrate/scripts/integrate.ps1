@@ -30,7 +30,7 @@ function Stop-Kept([string]$what) {
   "Nothing was deleted: worktree $wt and branch $br are kept. Fix the cause and run integrate.ps1 again."
 }
 
-if ($Discard) { Remove-Wt; Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'discard' }; "DISCARDED $Id (worktree and $br removed)"; return }
+if ($Discard) { Remove-Wt; Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'discard' }; try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }; "DISCARDED $Id (worktree and $br removed)"; return }
 if (-not (Test-Path $wt)) { throw "Worktree $wt no longer exists." }
 
 $summary = ''
@@ -73,4 +73,5 @@ if ($LASTEXITCODE -ne 0) {
 }
 Remove-Wt
 Write-Event $orch @{ ev = 'integrate'; id = $Id; action = 'merged' }
+try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
 "MERGED $br into $(git -C $Root branch --show-current) ($ahead commit(s)); worktree removed"

@@ -46,4 +46,5 @@ NOTES: none
 # marker wins over any result a straggling worker might still write
 Set-Content (Join-Path $orch "logs/$Id.cancelled") (Get-Date).ToString('o') -Encoding utf8
 Write-Event $orch @{ ev = 'cancel'; id = $Id; note = $note }
+try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
 "CANCELLED $Id ($note)" + $(if ($meta.worktree) { "; worktree kept at $($meta.workdir)" } else { '' })
