@@ -220,7 +220,7 @@ if ($checkCmd) {
   $first = ($checkCmd.Trim() -split '[\s(]+')[0]
   $isCode = $first -match '^(if|foreach|for|while|do|switch|try|exit|return|throw)$' -or $first -match '^[\$\(&\.\[@"'']' -or -not $first
   if (-not $isCode -and -not (Get-Command $first -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $workdir $first))) {
-    Write-Warning "Done-when command starts with '$first', which is not a known command. Put only the check command in backticks; write formats and examples without them."
+    Write-Warning "Done-when: '$first' is not a known command. Only the check command goes in backticks; write formats and examples without them."
   }
 }
 

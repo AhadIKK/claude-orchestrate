@@ -209,7 +209,8 @@ try {
     'Mock: ok'
   )
   $out = Invoke-Orch 'dispatch.ps1' -Agent mock -Id 'bad-cmd' -Root $repo
-  Assert-Contains $out 'not a known command' 'existing unknown command warning is preserved'
+  # Windows PowerShell 5.1 wraps long warnings at the console width (CI runners), so match without whitespace
+Assert-Contains ($out -replace '\s', '') 'notaknowncommand' 'existing unknown command warning is preserved'
   Assert-Contains $out 'DISPATCHED mock bad-cmd' 'unknown command warning does not block'
   Wait-MockDone $repo 'bad-cmd'
 
