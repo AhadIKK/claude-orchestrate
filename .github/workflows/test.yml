@@ -19,7 +19,7 @@ jobs:
       matrix:
         shell: [pwsh, powershell]   # PowerShell 7 and Windows PowerShell 5.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Run tests
         shell: pwsh
         run: |
@@ -31,14 +31,14 @@ jobs:
     # progress on the port but don't fail the workflow yet.
     name: ${{ matrix.os }} (pwsh, experimental)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Run tests
         shell: pwsh
         run: ./tests/run.ps1
