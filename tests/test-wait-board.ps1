@@ -5,6 +5,7 @@
 # Runs on Windows PowerShell 5.1 and pwsh 7; uses the mock worker, no real agents.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/_lib/harness.ps1"
+Remove-Item Env:ORCH_NO_BOARD -ErrorAction SilentlyContinue   # this test checks the board
 
 function Wait-Result([string]$Repo, [string]$Id, [int]$Seconds = 60) {
   $res = Join-Path $Repo ".orch/results/$Id.md"

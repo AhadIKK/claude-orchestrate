@@ -207,7 +207,21 @@ function Test-ScopeOverlap([string[]]$a, [string[]]$b) {
   return $null
 }
 
-function Test-ProcessAlive($procId) { $procId -and (Get-Process -Id $procId -ErrorAction SilentlyContinue) }
+# Alive = a process with this id exists AND it is the worker, not a new process that got a reused id.
+# With $meta: the process start time must match meta.pid_start (recorded at dispatch), or for older metas
+# be no later than 60s after meta.started. If the start time can't be read (access denied), assume alive.
+function Test-ProcessAlive($procId, $meta = $null) {
+  if (-not $procId) { return $false }
+  $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+  if (-not $p) { return $false }
+  if (-not $meta) { return $true }
+  try { $st = $p.StartTime.ToUniversalTime() } catch { return $true }
+  try {
+    if ($meta.pid_start) { return ([math]::Abs(($st - ([datetime]$meta.pid_start).ToUniversalTime()).TotalSeconds) -lt 2) }
+    if ($meta.started) { return ($st -le ([datetime]$meta.started).ToUniversalTime().AddSeconds(60)) }
+  } catch { }
+  $true
+}
 
 # Last time the worker showed signs of life (log growth or Antigravity conversation DB writes).
 function Get-LastActivity([string]$orch, $meta, $cfg) {
@@ -247,7 +261,7 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
   $idle = ((Get-Date) - (Get-LastActivity $orch $meta $cfg)).TotalMinutes
   $o.IdleMin = [int]$idle
   if ($meta.pid) {
-    $o.State = if (-not (Test-ProcessAlive $meta.pid)) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' }
+    $o.State = if (-not (Test-ProcessAlive $meta.pid $meta)) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' }
   } else {
     $o.State = if ($idle -ge $cfg.dead_minutes) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' }
     if ($meta.conv) {

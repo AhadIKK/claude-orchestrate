@@ -129,6 +129,18 @@ try {
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Test-ProcessAlive: a live process whose start time doesn't match the meta is a reused id, not the worker
+$shellExe = (Get-Process -Id $PID).Path
+$sleeper = Start-Process $shellExe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 30' -PassThru -WindowStyle Hidden
+try {
+  $mine = [pscustomobject]@{ started = (Get-Date).AddSeconds(-2).ToString('o'); pid_start = $sleeper.StartTime.ToUniversalTime().ToString('o') }
+  $stale = [pscustomobject]@{ started = (Get-Date).AddMinutes(-10).ToString('o'); pid_start = (Get-Date).AddMinutes(-10).ToUniversalTime().ToString('o') }
+  $legacy = [pscustomobject]@{ started = (Get-Date).AddMinutes(-10).ToString('o') }
+  Assert-True ([bool](Test-ProcessAlive $sleeper.Id $mine)) 'Test-ProcessAlive: matching start time is alive'
+  Assert-True (-not (Test-ProcessAlive $sleeper.Id $stale)) 'Test-ProcessAlive: reused pid (pid_start mismatch) is not alive'
+  Assert-True (-not (Test-ProcessAlive $sleeper.Id $legacy)) 'Test-ProcessAlive: process started long after meta.started is not alive'
+  Assert-True ([bool](Test-ProcessAlive $sleeper.Id)) 'Test-ProcessAlive: without meta, any live pid counts'
+} finally { Stop-Process -Id $sleeper.Id -Force -ErrorAction SilentlyContinue }
 if ($failures.Count) {
   Write-Host "$($failures.Count) assertion(s) failed." -ForegroundColor Red
   exit 1

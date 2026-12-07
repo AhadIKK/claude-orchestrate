@@ -14,11 +14,11 @@ if ($state -eq 'cancelled') { "ALREADY CANCELLED $Id"; return }
 # A finished task keeps its result (SUMMARY/FILES/check); only leftover processes are stopped.
 $finished = $state -in 'done', 'blocked', 'failed'
 $note = ''
-if ($meta.pid -and (Test-ProcessAlive $meta.pid)) {
+if ($meta.pid -and (Test-ProcessAlive $meta.pid $meta)) {
   if ($script:OnWindows) { taskkill /PID $meta.pid /T /F 2>&1 | Out-Null }
   else { Get-Process | Where-Object { $_.Parent.Id -eq $meta.pid } | Stop-Process -Force -ErrorAction SilentlyContinue; Stop-Process -Id $meta.pid -Force }
-  for ($i = 0; $i -lt 20 -and (Test-ProcessAlive $meta.pid); $i++) { Start-Sleep -Milliseconds 250 }
-  $note = if (Test-ProcessAlive $meta.pid) { 'kill sent but process still alive; check Task Manager' } else { 'worker process tree killed' }
+  for ($i = 0; $i -lt 20 -and (Test-ProcessAlive $meta.pid $meta); $i++) { Start-Sleep -Milliseconds 250 }
+  $note = if (Test-ProcessAlive $meta.pid $meta) { 'kill sent but process still alive; check Task Manager' } else { 'worker process tree killed' }
 } elseif ($meta.conv -and -not $finished) {
   try {
     $c = Connect-Agy $cfg -NoStart
@@ -46,5 +46,5 @@ NOTES: none
 # marker wins over any result a straggling worker might still write
 Set-Content (Join-Path $orch "logs/$Id.cancelled") (Get-Date).ToString('o') -Encoding utf8
 Write-Event $orch @{ ev = 'cancel'; id = $Id; note = $note }
-try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
+if (-not $env:ORCH_NO_BOARD) { try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { } }   # keep .orch/board.md current
 "CANCELLED $Id ($note)" + $(if ($meta.worktree) { "; worktree kept at $($meta.workdir)" } else { '' })

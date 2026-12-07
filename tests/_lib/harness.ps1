@@ -19,6 +19,9 @@ $script:Mock = Join-Path $PSScriptRoot 'mock-worker.ps1'
 $script:Shell = (Get-Process -Id $PID).Path
 $script:Failures = New-Object System.Collections.ArrayList
 $script:TestDirs = New-Object System.Collections.ArrayList
+# skip the .orch/board.md refresh after each dispatch/wait/cancel/integrate: it costs a second per call;
+# tests of the board itself remove this (Remove-Item Env:ORCH_NO_BOARD)
+$env:ORCH_NO_BOARD = '1'
 # never write test runs into the real routing history (~/.claude/orchestrate/history.jsonl)
 if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ("orch-history-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".jsonl") }
 

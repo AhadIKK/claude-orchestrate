@@ -21,7 +21,7 @@ $orch = Join-Path $Root '.orch'
 
 # Regenerate .orch/board.md once per wait (never let a board problem hide the task state).
 function Update-Board {
-  try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }
+  if (-not $env:ORCH_NO_BOARD) { try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { } }
 }
 
 # Print only messages.md lines that earlier waits have not shown yet. The line count already shown is

@@ -33,7 +33,7 @@ foreach ($t in @(Get-AllTasks $orch $cfg)) {
   $id = $t.Id; $meta = $t.Meta
   if ($t.State -notin $finishedStates) { "keep ${id}: $($t.State)"; $kept++; continue }
   if ($meta -and $meta.worktree -and $meta.workdir -and (Test-Path $meta.workdir)) { "keep ${id}: worktree not integrated"; $kept++; continue }
-  if ($meta -and $meta.pid -and (Test-ProcessAlive $meta.pid)) { "keep ${id}: worker process $($meta.pid) still alive"; $kept++; continue }
+  if ($meta -and $meta.pid -and (Test-ProcessAlive $meta.pid $meta)) { "keep ${id}: worker process $($meta.pid) still alive"; $kept++; continue }
   $times = @()
   foreach ($f in (Join-Path $orch "results/$id.md"), (Join-Path $orch "logs/$id.meta.json")) { if (Test-Path $f) { $times += (Get-Item $f).LastWriteTime } }
   $newest = if ($times.Count) { ($times | Measure-Object -Maximum).Maximum } else { (Get-Item (Join-Path $orch "tasks/$id.md")).LastWriteTime }

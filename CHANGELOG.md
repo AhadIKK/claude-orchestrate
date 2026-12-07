@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Reused process ids:** Windows reuses pids quickly, so a finished worker's pid could belong to an unrelated new
+  process. Status, clean, cancel and retry then treated a finished task as still running, and cancel or retry could
+  kill the wrong process. Dispatch now records the worker's start time (`pid_start` in the meta), and a pid only
+  counts as the worker if the start times match.
+
+### Changed
+- Tests set `ORCH_NO_BOARD=1` to skip the `.orch/board.md` refresh after every dispatch, wait, cancel and integrate
+  (the board tests turn it back on). The suite runs about twice as fast: test-lint 138s → 48s, test-lifecycle 148s → 71s.
+
 ## 0.2.7 (2026-12-07)
 
 ### Added

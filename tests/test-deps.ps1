@@ -6,6 +6,7 @@
 # Usage: pwsh -NoProfile -File tests/test-deps.ps1
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/_lib/harness.ps1"
+Remove-Item Env:ORCH_NO_BOARD -ErrorAction SilentlyContinue   # this test checks the board
 $onWindows = ($env:OS -eq 'Windows_NT')
 
 function Get-TestMeta([string]$repo, [string]$id) {

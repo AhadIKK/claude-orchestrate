@@ -138,7 +138,7 @@ if ($Retry -and $old) {
   if ($old.conv) {
     try { $null = Invoke-AgyRpc (Connect-Agy $cfg -NoStart) 'ForceStopCascadeTree' @{ conversationId = $old.conv } } catch { }
   }
-  if ($old.pid -and (Test-ProcessAlive $old.pid)) {
+  if ($old.pid -and (Test-ProcessAlive $old.pid $old)) {
     # taskkill reports children that already exited on stderr; under 'Stop' Windows PowerShell 5.1 would turn that
     # into a terminating error and abort the retry
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -172,7 +172,7 @@ if ($queueing) {
     scope = @($scope | ForEach-Object { [string]$_ }); check_cmd = $(if ($qcheck) { [string]$qcheck } else { $null })
     base_sha = $null; baseline = $null; retries = 0; queued = $true; depends_on = @($deps) }
   Save-Meta $orch ([pscustomobject]$qmeta)
-  try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }
+  if (-not $env:ORCH_NO_BOARD) { try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { } }
   Write-Event $orch @{ ev = 'queued'; id = $Id; agent = $Agent; deps = @($deps) }
   "QUEUED $Id waiting for: $($deps -join ', ')"
   return
@@ -412,12 +412,12 @@ else {
     ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/run-worker.ps1`" -Job `"$jobFile`"" }
   if ($script:OnWindows) { $sp.WindowStyle = 'Hidden' }
   $p = Start-Process @sp
-  $meta.pid = $p.Id; $meta.model = if ($Model) { $Model } else { '(agent default)' }
+  $meta.pid = $p.Id; try { $meta.pid_start = $p.StartTime.ToUniversalTime().ToString('o') } catch { }; $meta.model = if ($Model) { $Model } else { '(agent default)' }
   $handle = "pid=$($p.Id)" + $(if ($models.Count -gt 1) { " fallback=$($models[1])" } else { '' })
 }
 
 Save-Meta $orch ([pscustomobject]$meta); $script:StubPending = $false
-try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }   # keep .orch/board.md current
+if (-not $env:ORCH_NO_BOARD) { try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { } }   # keep .orch/board.md current
 Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
 "DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' }) +
   $(if ($checkCmd) { " check=``$checkCmd``" } else { ' check=none' })
