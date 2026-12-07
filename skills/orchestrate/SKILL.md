@@ -23,6 +23,8 @@ Scripts: `<S>` = `${CLAUDE_SKILL_DIR}/scripts`. Run with PowerShell from the pro
 | `review.ps1 [-Range a..b] [-Agents agy,oc] [-Focus x]` | read-only review panel on a diff |
 | `integrate.ps1 -Id <id> [-NoMerge\|-Discard]` | commit + merge a `-Worktree` task back |
 | `report.ps1 [-Out f.md]` | per-task time, outcome, check, worker tokens/cost |
+| `route.ps1 -Brief <id>` | recommend agent + model from past pass rates for this kind of task |
+| `dashboard.ps1 [-Open] [-Watch]` | live HTML dashboard (`.orch/dashboard.html`) for runs with many workers |
 | `clean.ps1 [-Days n] [-WhatIf]` | archive finished tasks to `.orch/archive/` (keeps running and unintegrated worktree tasks) |
 
 ## Session start (avoid interfering with earlier sessions)
@@ -40,7 +42,9 @@ Task ids must be unique across sessions: prefix with the date, e.g. `1204-api`.
 3. **Brief**: `.orch/tasks/<id>.md`, ≤25 lines: Goal, Context (paths, not pasted code), Interface,
    `Scope:` exact files/folders, `Done-when:` with ONE backticked command (e.g. `` `python -m pytest tests/api` ``).
    Template and examples: [references/briefs.md](references/briefs.md). The worker contract is appended for you.
-4. **Dispatch in parallel**; dependent tasks after their upstream lands. Risky or broad tasks: `-Worktree`.
+4. **Dispatch in parallel**. Dependent tasks: add `Depends-on: <ids>` and dispatch them now; they stay `QUEUED`
+   until their inputs pass, and `wait` releases them. Risky or broad tasks: `-Worktree`. Long or open-ended tasks:
+   `Budget: 20m, 300k`. Unsure which worker fits? `route.ps1 -Brief <id>` (needs a few past runs).
 5. **Work yourself meanwhile**: glue code, config, the hardest piece, the next briefs. Never edit a file a
    running worker owns.
 6. **Wait**: `wait.ps1 -Any` (run it in the background for long jobs). Each block shows the worker's claim

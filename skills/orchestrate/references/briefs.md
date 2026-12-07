@@ -11,6 +11,9 @@ Interface: <exact signatures / routes / file names other tasks rely on>
 Scope: <comma-separated files or folders this worker may edit>
 Done-when: `<one command that exits 0 only when the task is done>` plus any extra condition in words
 Notes: <constraints: no new dependencies, keep public API, etc.>
+Depends-on: <optional: ids that must pass first; the task is queued until then>
+Budget: <optional: e.g. 20m, 300k; over budget -> cancel or cheap-model retry>
+Kind: <optional: tests | ui | backend | refactor | docs | research | review; feeds route.ps1>
 ```
 
 Rules:

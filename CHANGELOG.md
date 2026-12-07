@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.7 (2026-12-07)
+
+### Added
+- **Task dependencies:** `Depends-on: a, b` in a brief queues the task (`QUEUED`) until its inputs pass their checks;
+  `wait` releases it automatically, marks it blocked if an input fails, and refuses cycles.
+- **Budgets:** `Budget: 20m, 300k` in a brief, or `budget_minutes`/`budget_tokens` in config. `wait` cancels a worker
+  that runs over, or with `budget_action: downgrade` retries it once on the cheap model.
+- **Routing from history:** every verification is logged to `~/.claude/orchestrate/history.jsonl` (agent, model,
+  task kind, check, time). `route.ps1 -Brief <id>` recommends the agent and model with the best pass rate for that
+  kind of task. A `Kind:` line in a brief sets the kind; otherwise it is inferred from the Scope.
+- **Web dashboard:** `/orchestrate:dashboard` (`dashboard.ps1 -Open -Watch`) writes a self-contained, auto-refreshing
+  `.orch/dashboard.html`: counters, tasks with checks, per-agent stats, recent events and messages.
+- **Optional sandbox:** `sandbox.mode` `docker` or `podman` (or `ORCH_SANDBOX`) runs CLI workers in a container with
+  only the work and `.orch` folders mounted. Tested with a stand-in engine; needs images that contain each agent CLI.
+- **Other advisors:** `docs/other-advisors.md` plus `templates/AGENTS.md` (Codex CLI) and `templates/GEMINI.md`
+  (Gemini CLI) to run the same protocol with another advisor.
+
+### Fixed
+- **Antigravity workers were declared dead while still working.** Antigravity reports IDLE for a moment between
+  steps; one such reading after the first minute counted as death, so `wait` started a *second* conversation on the
+  same files. A conversation now has to stay idle for 3 minutes with no new steps (`agy_idle_dead_minutes`), and
+  every retry stops the previous attempt first.
+- A retry or post-merge check could abort on Windows PowerShell 5.1 when `taskkill` reported an already-exited child.
+- Tests no longer write into the real routing history.
+
+### Researched
+- Antigravity read-only enforcement: not possible through its agent API today (see README "Future scope").
 ## 0.2.6 (2026-12-07)
 
 ### Added
