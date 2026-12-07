@@ -58,7 +58,9 @@ exit `$LASTEXITCODE
   $null = $p.Handle   # keeps the handle so ExitCode is available after exit (.NET quirk)
   $timedOut = -not $p.WaitForExit([int]$cfg.verify_timeout_sec * 1000)
   if ($timedOut) {
-    if ($script:OnWindows) { taskkill /PID $p.Id /T /F 2>&1 | Out-Null } else { Stop-Process -Id $p.Id -Force }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # taskkill stderr must not abort under 5.1
+    try { if ($script:OnWindows) { taskkill /PID $p.Id /T /F 2>&1 | Out-Null } else { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    catch { } finally { $ErrorActionPreference = $eap }
   }
   $code = if ($timedOut) { $null } else { $p.ExitCode }
   $tail = @(Get-Content $out, "$out.err" -Tail 3 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }) -join ' | '

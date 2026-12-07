@@ -201,11 +201,23 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
         $sf = Join-Path $orch "logs/$id.agystate.json"
         $prev = if (Test-Path $sf) { Get-Content $sf -Raw | ConvertFrom-Json }
         $steps = [int]$tr.numTotalSteps
-        if (-not $prev -or [int]$prev.steps -ne $steps) { $prev = [pscustomobject]@{ steps = $steps; since = (Get-Date).ToString('o') }; $prev | ConvertTo-Json | Set-Content $sf -Encoding utf8 }
+        $isIdle = $tr.status -eq 'CASCADE_RUN_STATUS_IDLE'
+        $now = (Get-Date).ToString('o')
+        $changed = $false
+        if (-not $prev -or [int]$prev.steps -ne $steps) { $prev = [pscustomobject]@{ steps = $steps; since = $now; idle_since = $null }; $changed = $true }
+        if (-not $prev.PSObject.Properties['idle_since']) { $prev | Add-Member idle_since $null }
+        # Antigravity reports IDLE for a moment between steps (e.g. while a long command runs), so a single IDLE
+        # reading is not death: it must last agy_idle_dead_minutes with no new steps. (Treating one reading as
+        # dead made wait retry live conversations, so two workers edited the same files.)
+        if ($isIdle -and -not $prev.idle_since) { $prev.idle_since = $now; $changed = $true }
+        elseif (-not $isIdle -and $prev.idle_since) { $prev.idle_since = $null; $changed = $true }
+        if ($changed) { $prev | ConvertTo-Json | Set-Content $sf -Encoding utf8 }
         $idle = ((Get-Date) - [datetime]$prev.since).TotalMinutes; $o.IdleMin = [int]$idle
         $age = ((Get-Date) - [datetime]$meta.started).TotalMinutes
-        if ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE' -and $age -ge 1 -and -not (Test-ResultComplete $res)) { $o.State = 'dead' }
-        elseif ($tr.status -eq 'CASCADE_RUN_STATUS_IDLE') { $o.State = 'running' }
+        $idleFor = if ($prev.idle_since) { ((Get-Date) - [datetime]$prev.idle_since).TotalMinutes } else { 0 }
+        $idleDead = if ($cfg.agy_idle_dead_minutes) { [double]$cfg.agy_idle_dead_minutes } else { 3 }
+        if ($isIdle -and $age -ge 1 -and $idleFor -ge $idleDead -and -not (Test-ResultComplete $res)) { $o.State = 'dead' }
+        elseif ($isIdle) { $o.State = 'running' }
         else { $o.State = if ($idle -ge $cfg.dead_minutes) { 'dead' } elseif ($idle -ge $cfg.stall_minutes) { 'stalled' } else { 'running' } }
       } catch {}
     }

@@ -115,6 +115,20 @@ if ($Strict -and $lintProblems.Count -gt 0) {
 }
 # Derived per-task files are always rebuilt by the new run; stale copies (an old verify script
 # could still hold the previous Done-when command) must never leak into a (re)dispatch.
+# A retry must never run next to the previous attempt: if the old worker is in fact still alive (a false "dead"),
+# both would edit the same files. Stop it first.
+if ($Retry -and $old) {
+  if ($old.conv) {
+    try { $null = Invoke-AgyRpc (Connect-Agy $cfg -NoStart) 'ForceStopCascadeTree' @{ conversationId = $old.conv } } catch { }
+  }
+  if ($old.pid -and (Test-ProcessAlive $old.pid)) {
+    # taskkill reports children that already exited on stderr; under 'Stop' Windows PowerShell 5.1 would turn that
+    # into a terminating error and abort the retry
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { if ($script:OnWindows) { taskkill /PID $old.pid /T /F 2>&1 | Out-Null } else { Stop-Process -Id $old.pid -Force -ErrorAction SilentlyContinue } }
+    catch { } finally { $ErrorActionPreference = $eap }
+  }
+}
 $stale = @($result, "$orch/results/$Id.check", "$orch/logs/$Id.cancelled",
   "$orch/logs/$Id.agystate.json", "$orch/logs/$Id.tokens.json",
   "$orch/logs/$Id.verify.ps1", "$orch/logs/$Id.verify.out", "$orch/logs/$Id.verify.out.err")

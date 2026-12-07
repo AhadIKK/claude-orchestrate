@@ -59,6 +59,11 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - Workers run at the same time; Claude keeps working instead of waiting.
 - Briefs point to paths instead of pasting code; results are capped headers; logs are only shown on failure.
 - Bring your own models: main, cheap and fallback model per agent, in one JSON file.
+- **Many builders:** run as many workers as your quotas allow, including several of the same agent on different models.
+- **Task dependencies:** `Depends-on:` in a brief queues the task until its inputs pass their checks; `wait` releases it.
+- **Budgets:** `Budget: 20m, 300k` (or config defaults) cancels a worker that runs over, or retries it once on the cheap model.
+- **Routing from history:** every verified task is logged; `route.ps1 -Brief <id>` recommends the agent and model with the
+  best pass rate for that kind of task (tests, UI, docs, research...).
 
 **Trust, but verify**
 - **Independent check:** the brief's `Done-when` command is run by the scripts, not taken from the worker's word.
@@ -66,15 +71,20 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 - **Scope guard:** dispatch refuses a task whose files overlap a worker that is still running, even one
   started by an earlier session.
 - **Read-only mode:** for research, reviews and test runs: the worker can read and run commands (tests, builds) but not edit. Enforced for OpenCode (plan agent) and Codex; the Claude CLI has its file-edit tools blocked.
+- **Brief linting:** dispatch warns about missing goals or checks, `&&` in checks, long briefs and bad Scope paths (`-Strict` refuses).
+- **Merge gate:** `integrate` only merges work whose check passed, then re-runs the check on the merged tree.
+- **Dirty-tree baseline:** files already modified before a task started don't count against the worker.
 
 **Reliability**
 - **Liveness:** each worker is tracked as running, stalled (alive but silent) or dead (crashed, stopped without a result,
-  or silent too long). Antigravity status comes straight from its server, so a stopped conversation is caught within a minute.
+  or silent too long). Antigravity status comes straight from its server; a conversation must stay idle for 3 minutes with no
+  new steps before it counts as dead, and a retry always stops the previous attempt first.
 - **Auto-retry:** dead workers are re-dispatched once; OpenCode also falls back to a second model.
 - **Real cancel:** CLI workers are killed with their whole process tree and Antigravity conversations are force-stopped;
   a cancelled task can never be marked done by a straggler.
 - **Runtime isolation:** every task gets its own 10-port block (`ORCH_PORT_BASE`) and scratch folder (`ORCH_TMP`),
   so parallel workers don't fight over dev servers or test databases.
+- **Optional sandbox:** `sandbox.mode = docker|podman` runs CLI workers in a container with only the work and `.orch` folders mounted.
 
 **Isolation and review**
 - **Worktree mode:** `-Worktree` runs a task on its own branch in its own git worktree; `integrate` commits,
@@ -84,7 +94,10 @@ task's scope is flagged. Claude never reads a single line of worker logs.
 **Sessions and visibility**
 - **Session handoff:** a SessionStart hook shows the handoff notes, running workers and unverified results;
   it prints nothing in projects that don't use the plugin.
-- **Dashboard:** `status -Watch` gives a live table of every task.
+- **Dashboard:** `/orchestrate:dashboard` opens a live HTML page (tasks, checks, per-agent stats, events, messages);
+  `status -Watch` gives the same in a terminal, and `.orch/board.md` keeps an always-current task table.
+- **Handoff enforced:** a Stop hook asks Claude to rewrite `HANDOFF.md` when the session changed orchestration state.
+- **Other advisors:** Codex CLI or Gemini CLI can run the same protocol; see [docs/other-advisors.md](docs/other-advisors.md).
 - **Run report:** time, outcome, check result and worker tokens (OpenCode and Antigravity) per task, so you can measure what you saved.
 
 ## Install
@@ -116,6 +129,7 @@ Then ask for it in plain words:
 | `/orchestrate:report` | time, outcome, checks and worker tokens per task |
 | `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | merge a worktree task back (asks before discarding) |
 | `/orchestrate:clean [days] [--whatif]` | archive finished tasks out of `.orch/` |
+| `/orchestrate:dashboard` | open the live HTML dashboard |
 
 Claude drives the rest through the skill. The scripts live in `skills/orchestrate/scripts/` if you want to run
 them yourself: `dispatch`, `wait`, `verify`, `status -Watch`, `cancel`, `review`, `integrate`, `report`, `doctor`.
@@ -220,25 +234,26 @@ Being upfront about what it can't do yet:
 
 Good places to contribute, roughly in order of value:
 
-- [ ] **macOS and Linux support:** find Antigravity's `language_server` and daemon paths, make the hook call
-  `pwsh`, and run the test flow end to end.
+- [ ] **macOS and Linux support:** cancel and liveness need Unix process-group handling, process launching needs
+  its Windows-only options removed, the hooks need `pwsh`, and Antigravity's paths there are unknown. CI already
+  runs the suite on Ubuntu and macOS (allowed to fail) and lists what breaks.
 - [ ] **Verify the optional CLI workers** against current Codex, Gemini CLI and Aider releases, and add more
   (Cursor CLI, Qwen Code, Goose).
-- [ ] **Smarter routing:** use `events.jsonl` history (pass rate, time and tokens per agent and model) to pick
-  the worker for each kind of task.
-- [ ] **Task dependencies:** `Depends-on:` in briefs so a task starts automatically when its inputs are verified.
-- [ ] **Real sandboxing:** optional container or VM mode for workers, so auto-approval can't touch the host.
-- [ ] **Antigravity read-only enforcement** through its own permission settings, if the app exposes them.
-- [ ] **Budget limits:** stop or downgrade a worker once it passes a token or time budget.
-- [ ] **A web dashboard** on top of `events.jsonl`, for runs with many workers.
-- [ ] **Other advisors:** let Codex or Gemini CLI play the advisor role with the same `.orch/` protocol.
+- [ ] **Antigravity read-only enforcement.** Researched: its agent API only takes model, title and profile per
+  conversation, and its permission settings are global (changing them would also restrict your own Antigravity).
+  The language server has `disabled_tools` and `planningMode` fields on an undocumented `StartCascade` call that
+  may allow it. Until then, read-only is enforced by contract, the scope audit and the dirty-tree baseline.
+- [ ] **Live sandbox testing:** the container mode is tested with a stand-in engine; it needs a run with real
+  Docker or Podman and images that contain each agent CLI.
 
 Already done: independent verification and scope audit, liveness with auto-retry and real cancel, worktree
-isolation and merge, review panel, dashboard, run report, preflight, per-task ports and scratch folders,
-Antigravity force-stop, live status and token counts, and an automated test suite with a mock worker and CI.
+isolation and merge, review panel, run report, preflight, per-task ports and scratch folders, Antigravity
+force-stop, live status and token counts, an automated test suite with a mock worker and CI, an auto-generated
+board, brief linting, a handoff Stop hook, a merge gate with post-merge check, dirty-tree baselines, task
+dependencies, time and token budgets, history-based routing, a web dashboard, an optional container sandbox, and
+docs for Codex or Gemini CLI as the advisor.
 
 Issues and PRs are welcome. See [CHANGELOG.md](CHANGELOG.md) for release notes.
-
 ## License
 
 [MIT](LICENSE) © AhadIKK

@@ -19,6 +19,8 @@ $script:Mock = Join-Path $PSScriptRoot 'mock-worker.ps1'
 $script:Shell = (Get-Process -Id $PID).Path
 $script:Failures = New-Object System.Collections.ArrayList
 $script:TestDirs = New-Object System.Collections.ArrayList
+# never write test runs into the real routing history (~/.claude/orchestrate/history.jsonl)
+if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ("orch-history-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".jsonl") }
 
 function Assert-True([bool]$cond, [string]$what, [string]$detail = '') {
   if ($cond) { Write-Host "  ok   $what" } else { Write-Host "  FAIL $what $detail" -ForegroundColor Red; [void]$script:Failures.Add($what) }

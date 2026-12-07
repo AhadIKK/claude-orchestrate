@@ -12,6 +12,31 @@ $orch = Join-Path $Root '.orch'
 $brief = Join-Path $orch "tasks/$Id.md"
 $meta = Get-Meta $orch $Id
 if (-not $meta) { throw "No dispatch record for '$Id'." }
+# One JSON line per verification in the cross-project history (route.ps1 reads it). Never breaks verify.
+function Add-VerifyHistory([string]$checkLine, [string]$scopeLine) {
+  try {
+    . "$PSScriptRoot/kind.ps1"
+    $hist = Get-HistoryPath
+    $dir = Split-Path $hist -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    $chk = if ($checkLine -match '^CHECK: pass') { 'pass' } elseif ($checkLine -match 'timed out') { 'timeout' }
+           elseif ($checkLine -match '^CHECK: FAIL') { 'fail' } else { 'none' }
+    $scp = if ($scopeLine -match '^SCOPE: ok') { 'ok' } elseif ($scopeLine -match '^SCOPE: (OUTSIDE|VIOLATION)') { 'outside' } else { 'unknown' }
+    $snap = if ($meta.PSObject.Properties['scope']) { @($meta.scope | Where-Object { $_ }) } else { $null }
+    $kind = Get-TaskKind $brief $snap ([bool]$meta.readonly)
+    $mins = $null
+    try {
+      $res = Join-Path $orch "results/$Id.md"
+      $end = if (Test-Path -LiteralPath $res) { (Get-Item -LiteralPath $res).LastWriteTime } else { Get-Date }
+      $mins = [math]::Round(($end - [datetime]$meta.started).TotalMinutes, 1)
+    } catch { }
+    $rec = [ordered]@{ t = (Get-Date).ToString('o'); project = (Split-Path $Root -Leaf); id = $Id; agent = "$($meta.agent)"
+      model = "$($meta.model)"; kind = $kind; check = $chk; scope = $scp; minutes = $mins; readonly = [bool]$meta.readonly }
+    $line = ($rec | ConvertTo-Json -Compress) + "`n"
+    [IO.File]::AppendAllText($hist, $line, (New-Object System.Text.UTF8Encoding($false)))
+  } catch { }
+}
+
 $wtMissing = $null
 if ($meta.workdir -and (Test-Path $meta.workdir)) { $workdir = $meta.workdir }
 elseif ($meta.worktree) { $wtMissing = if ($meta.workdir) { "$($meta.workdir)" } else { '(no workdir recorded)' }; $workdir = $null }
@@ -24,6 +49,7 @@ if ($wtMissing) {
   $lines = @($check, $scopeLine)
   $lines | Set-Content (Join-Path $orch "results/$Id.check") -Encoding utf8
   Write-Event $orch @{ ev = 'verify'; id = $Id; check = $check; scope = $scopeLine }
+  Add-VerifyHistory $check $scopeLine
   $lines
   return
 }
@@ -174,4 +200,5 @@ $scopeLine = if ($outside.Count) {
 $lines = @($check, $scopeLine)
 $lines | Set-Content (Join-Path $orch "results/$Id.check") -Encoding utf8
 Write-Event $orch @{ ev = 'verify'; id = $Id; check = $check; scope = $scopeLine }
+Add-VerifyHistory $check $scopeLine
 $lines

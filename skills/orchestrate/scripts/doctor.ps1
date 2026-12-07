@@ -68,4 +68,17 @@ foreach ($a in $cfg.agents.PSObject.Properties) {
   $e = Find-Exe @($a.Value.exe)
   if ($e) { Ok "optional worker '$($a.Name)': $e" } else { "[--] optional worker '$($a.Name)' not installed" }
 }
+
+# --- optional container sandbox for CLI workers ---
+$sb = $cfg.sandbox
+$sbMode = if ($env:ORCH_SANDBOX) { $env:ORCH_SANDBOX } elseif ($sb -and $sb.mode) { [string]$sb.mode } else { 'off' }
+$sbMode = $sbMode.Trim().ToLower()
+$sbEngine = if ($sb -and $sb.engine) { [string]$sb.engine } else { 'docker' }
+if ($sbMode -in 'docker', 'podman' -and $sbEngine -in 'docker', 'podman') { $sbEngine = $sbMode }
+$sbFound = Find-Exe @($sbEngine)
+if ($sbMode -in 'off', 'false', 'no', '0', 'none', '') { "[--] sandbox off (engine '$sbEngine' $(if ($sbFound) { 'found' } else { 'not found' }))" }
+elseif (-not $sbFound) { Warn "sandbox mode '$sbMode' but engine '$sbEngine' not found: CLI workers will fail (install it or ORCH_SANDBOX=off)" }
+elseif (-not ($sb -and $sb.image)) { Warn "sandbox mode '$sbMode', engine '$sbEngine' found, but sandbox.image is not set" }
+else { Ok "sandbox mode '$sbMode': engine '$sbEngine' found ($sbFound), image $($sb.image)" }
+
 if ($bad) { "`n$bad problem(s) found." } else { "`nAll required checks passed." }

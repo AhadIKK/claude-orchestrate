@@ -13,11 +13,16 @@
 
   "stall_minutes": 10,
   "dead_minutes": 30,
+  "budget_minutes": 0,
+  "budget_tokens": 0,
+  "budget_action": "cancel",
   "max_retries": 1,
   "verify_timeout_sec": 300,
   "port_base_start": 20000,
   "worktree_dir": "../{repo}.orch-worktrees",
   "ignore": [".git", ".orch", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "target"],
+
+  "sandbox": { "mode": "off", "engine": "docker", "engine_args": [], "image": "", "network": "default", "mounts": [], "env": [] },
 
   "agents": {
     "codex":  { "exe": "codex",  "args": ["exec", "--full-auto"], "readonly_args": ["exec", "--sandbox", "read-only"], "model_flag": "-m", "model": "", "model_cheap": "", "fallback": "" },
