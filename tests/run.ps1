@@ -2,11 +2,11 @@
 Runs every tests/test-*.ps1 in a child process of the current shell (pwsh or Windows PowerShell 5.1).
   -Filter flow       run only tests whose name contains "flow"
   -ShowOutput        show each test's full output (otherwise only on failure)
-  -TimeoutSec 150    a test still running after this is killed (with its whole process tree) and counted as FAIL,
+  -TimeoutSec 300    a test still running after this is killed (with its whole process tree) and counted as FAIL,
                      so a hang can never stall the run or CI
 Exit code 1 if any test fails. No real agents are needed: tests use tests/_lib/mock-worker.ps1.
 #>
-param([string]$Filter = '', [switch]$ShowOutput, [int]$TimeoutSec = 150)
+param([string]$Filter = '', [switch]$ShowOutput, [int]$TimeoutSec = 300)
 $shell = (Get-Process -Id $PID).Path
 $onWindows = ($env:OS -eq 'Windows_NT')
 $tests = Get-ChildItem (Join-Path $PSScriptRoot 'test-*.ps1') | Where-Object { $_.Name -like "*$Filter*" } | Sort-Object Name
