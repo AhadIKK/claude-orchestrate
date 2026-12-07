@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `tests/test-sandbox-docker.ps1`: the sandbox with a real container engine. The mock worker runs inside
+  `mcr.microsoft.com/powershell` through dispatch, wait and verify; probes check that the host drive is not visible,
+  `-e NAME` passes secrets without logging them, and `--network none` is offline. Skips when Docker is missing or runs
+  Windows containers.
+
 ## 0.2.8 (2026-12-07)
 
 ### Fixed

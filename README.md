@@ -222,8 +222,9 @@ Being upfront about what it can't do yet:
   you may lose cancel or token counts until it's patched.
 - **Read-only isn't enforced for every agent.** Antigravity, Gemini CLI and Aider only follow it by contract, and the Claude CLI's shell can still write;
   the scope audit catches violations after the fact, not before.
-- **No sandbox.** Workers run with auto-approval on your machine. Worktrees limit the blast radius on files,
-  not on commands.
+- **Sandbox is opt-in and CLI-only.** By default workers run with auto-approval on your machine; worktrees limit the
+  blast radius on files, not on commands. `sandbox.mode = docker` contains CLI workers (OpenCode, Claude CLI), but you
+  need an image with that agent's CLI in it, and Antigravity (a desktop app) always runs on the host.
 - **Verification is only as good as the brief.** If a `Done-when` command is weak, a wrong result can still pass.
 - **No cost in dollars for Antigravity.** Token counts are reported, but it runs on a subscription, so there is
   no per-call price to show.
@@ -243,8 +244,9 @@ Good places to contribute, roughly in order of value:
   conversation, and its permission settings are global (changing them would also restrict your own Antigravity).
   The language server has `disabled_tools` and `planningMode` fields on an undocumented `StartCascade` call that
   may allow it. Until then, read-only is enforced by contract, the scope audit and the dirty-tree baseline.
-- [ ] **Live sandbox testing:** the container mode is tested with a stand-in engine; it needs a run with real
-  Docker or Podman and images that contain each agent CLI.
+- [ ] **Agent images for the sandbox:** the container mode is tested with real Docker (`tests/test-sandbox-docker.ps1`:
+  worker in a Linux container, no host drive, secrets kept out of logs, `--network none`); ready-made images with the
+  OpenCode and Claude CLIs are still to do.
 
 Already done: independent verification and scope audit, liveness with auto-retry and real cancel, worktree
 isolation and merge, review panel, run report, preflight, per-task ports and scratch folders, Antigravity
