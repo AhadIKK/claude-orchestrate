@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.8 (2026-12-07)
 
 ### Fixed
 - **Reused process ids:** Windows reuses pids quickly, so a finished worker's pid could belong to an unrelated new
