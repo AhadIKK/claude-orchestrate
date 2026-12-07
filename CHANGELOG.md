@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.9 (2026-12-07)
 
 ### Added
 - `tests/test-sandbox-docker.ps1`: the sandbox with a real container engine. The mock worker runs inside
