@@ -2,13 +2,16 @@
 Wait for tasks and print one compact block per finished task: result header + independent CHECK/SCOPE lines.
 Prints only messages.md lines no earlier wait has shown (count kept in .orch/logs/messages.seen), then
 regenerates the task table in .orch/board.md (board.ps1) before returning.
-  -Ids a,b     task ids (default: every task still running, or finished but not yet checked)
+  -Ids a,b     task ids (default: every task still running or queued, or finished but not yet checked)
   -Timeout s   seconds to wait (0 = report current state only). Default 900.
   -Any         return as soon as one task finishes, dies or stalls (lets the advisor react early)
   -NoRetry     don't auto re-dispatch dead workers
 Dead workers (crashed, or silent longer than dead_minutes) are re-dispatched up to max_retries times.
 Running/stalled tasks over their budget (brief "Budget:" line, or config budget_minutes/budget_tokens) are
 cancelled, or downgraded once to the cheap model when budget_action is "downgrade".
+Queued tasks ("Depends-on:" in the brief) are released here: on every pass, a queued task whose deps are
+all verified-good is re-dispatched ("== <id> RELEASED (deps ok)"); if a dep failed/blocked/died/cancelled
+or its CHECK failed, the task gets STATUS: blocked (BLOCKED-DEP).
 #>
 param([string[]]$Ids, [int]$Timeout = 900, [switch]$Any, [switch]$NoRetry, [string]$Root = (Get-Location).Path)
 . "$PSScriptRoot/lib.ps1"
@@ -117,10 +120,90 @@ function Get-OverBudgetWhat([string]$id, $st, $b) {
   return $null
 }
 
+# ---- dependencies (queued tasks) ----
+# A dep is failed when it can never become verified-good: it ended failed/blocked/cancelled, died
+# without a result after its retries, or its independent CHECK failed. Done deps get their check run
+# here if it is missing or stale, so the release decision always uses a fresh CHECK line.
+function Get-DepFailure([string]$dep) {
+  $s = Get-TaskState $orch $dep $cfg
+  if ($s.State -eq 'done') {
+    $res = Join-Path $orch "results/$dep.md"
+    $chk = Join-Path $orch "results/$dep.check"
+    $stale = -not (Test-Path $chk) -or ((Test-Path $res) -and (Get-Item $res).LastWriteTimeUtc -gt (Get-Item $chk).LastWriteTimeUtc)
+    if ($stale) { try { & "$PSScriptRoot/verify.ps1" -Id $dep -Root $Root | Out-Null } catch { } }
+    $first = @(Get-Content $chk -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($first.Count -and $first[0] -match '^CHECK:\s*FAIL') { return 'its check failed' }
+    return $null
+  }
+  if ($s.State -in 'failed', 'blocked', 'cancelled') { return "it ended $($s.State)" }
+  if ($s.State -eq 'dead') {
+    $m = $s.Meta
+    $r = if ($m -and $m.PSObject.Properties['retries']) { [int]$m.retries } else { 0 }
+    if (-not $NoRetry -and $r -lt [int]$cfg.max_retries -and -not $done[$dep]) {
+      Invoke-DeadRetry $dep $s   # not in this wait's id list: keep the dependency moving
+      return $null
+    }
+    return 'it died without a result'
+  }
+  return $null
+}
+
+function Invoke-DeadRetry([string]$id, $st) {
+  $m = $st.Meta
+  $model = if ($m.model -and $m.model -ne '(agent default)') { $m.model } else { '' }
+  "== $id [$($m.agent)] DEAD (idle $($st.IdleMin)m) -> retry $([int]$m.retries + 1)/$($cfg.max_retries)"
+  Get-LogTail (Join-Path $orch "logs/$id.log") 3 | ForEach-Object { "   $_" }
+  try { & "$PSScriptRoot/dispatch.ps1" -Agent $m.agent -Id $id -Model $model -Root $Root -Force -Retry -Worktree:([bool]$m.worktree) -ReadOnly:([bool]$m.readonly) }
+  catch { "   retry failed: $($_.Exception.Message)"; $script:done[$id] = 1 }
+}
+
+# Handle one queued task: block it when a dep failed, release it when every dep is verified-good,
+# otherwise leave it queued (a refused re-dispatch prints its reason once and keeps it queued).
+function Invoke-QueuedTask([string]$id, $st) {
+  $deps = @(Get-TaskDeps $orch $id $st.Meta)
+  foreach ($d in $deps) {
+    $why = Get-DepFailure $d
+    if ($why) {
+      "== $id BLOCKED-DEP: dependency $d $why"
+      @(
+        'STATUS: blocked'
+        "SUMMARY: dependency $d did not pass"
+        'FILES: none'
+        'VERIFY: none'
+        "NOTES: dependency $d $why"
+      ) | Set-Content (Join-Path $orch "results/$id.md") -Encoding utf8
+      Write-Event $orch @{ ev = 'blocked-dep'; id = $id; dep = $d }
+      $script:events++
+      Show-Result $id (Get-TaskState $orch $id $cfg)
+      $script:done[$id] = 1
+      return
+    }
+  }
+  $ready = $true
+  foreach ($d in $deps) { if (-not (Test-TaskVerifiedGood $orch $d)) { $ready = $false; break } }
+  if (-not $ready) { return }
+  $m = $st.Meta
+  $model = if ($m.model -and $m.model -ne '(agent default)') { $m.model } else { '' }
+  try {
+    $out = @(& "$PSScriptRoot/dispatch.ps1" -Agent $m.agent -Id $id -Model $model -Root $Root `
+      -Worktree:([bool]$m.worktree) -ReadOnly:([bool]$m.readonly) 2>&1 | ForEach-Object { "$_" })
+    $text = ($out -join "`n")
+    if ($text -match '(?m)^QUEUED ') { $out | ForEach-Object { "$_" }; return }   # a dep changed under us
+    "== $id RELEASED (deps ok)"
+    Write-Event $orch @{ ev = 'released'; id = $id }
+    $script:events++
+    $out | ForEach-Object { "$_" }
+  } catch {
+    $msg = "$($_.Exception.Message)".Trim()
+    $key = "queued|$id|$msg"
+    if (-not $script:warned[$key]) { "== $id STAYS QUEUED: $msg"; $script:warned[$key] = 1; $script:events++ }
+  }
+}
+
 if (-not (Test-Path "$orch/tasks")) { 'No .orch/tasks in this project.'; Update-Board; return }
 if (-not $Ids) {
   $Ids = Get-AllTasks $orch $cfg | Where-Object {
-    $_.State -in 'running', 'stalled', 'dead' -or ($_.Meta -and $_.State -ne 'cancelled' -and -not (Test-Path "$orch/results/$($_.Id).check"))
+    $_.State -in 'running', 'stalled', 'dead', 'queued' -or ($_.Meta -and $_.State -ne 'cancelled' -and -not (Test-Path "$orch/results/$($_.Id).check"))
   } | ForEach-Object Id
 }
 $Ids = @($Ids | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -167,6 +250,7 @@ while ($true) {
   foreach ($id in $Ids) {
     if ($done[$id]) { continue }
     $st = Get-TaskState $orch $id $cfg
+    if ($st.State -eq 'queued') { Invoke-QueuedTask $id $st; continue }
     if ($st.State -in 'running', 'stalled') {
       $b = $null
       try { $b = Get-TaskBudget $id } catch { $b = $null }
@@ -216,11 +300,7 @@ while ($true) {
       'dead' {
         $m = $st.Meta
         if (-not $NoRetry -and [int]$m.retries -lt [int]$cfg.max_retries) {
-          $model = if ($m.model -and $m.model -ne '(agent default)') { $m.model } else { '' }
-          "== $id [$($m.agent)] DEAD (idle $($st.IdleMin)m) -> retry $([int]$m.retries + 1)/$($cfg.max_retries)"
-          Get-LogTail (Join-Path $orch "logs/$id.log") 3 | ForEach-Object { "   $_" }
-          try { & "$PSScriptRoot/dispatch.ps1" -Agent $m.agent -Id $id -Model $model -Root $Root -Force -Retry -Worktree:([bool]$m.worktree) -ReadOnly:([bool]$m.readonly) }
-          catch { "   retry failed: $($_.Exception.Message)"; $done[$id] = 1 }
+          Invoke-DeadRetry $id $st
         } else {
           "== $id [$($m.agent) $($m.model)] DEAD (no result; idle $($st.IdleMin)m). Log tail:"
           Get-LogTail (Join-Path $orch "logs/$id.log") 6 | ForEach-Object { "   $_" }

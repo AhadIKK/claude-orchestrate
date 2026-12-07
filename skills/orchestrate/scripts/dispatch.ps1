@@ -7,7 +7,9 @@ Dispatch a task brief to a worker agent (non-blocking).
   -ReadOnly worker must not edit files (enforced for oc/codex/claude, contract-only for others)
   -Force    skip the running-task and scope-overlap guards
   -Strict   fail dispatch if brief linting finds any problem
-Prints: DISPATCHED <agent> <id> <model> <handle>
+A brief "Depends-on: id1, id2" line queues the task (QUEUED <id> waiting for: <deps>) until every dep is
+verified-good; wait.ps1 then releases it. No worker starts and no scope is held while queued.
+Prints: DISPATCHED <agent> <id> <model> <handle> | QUEUED <id> waiting for: <deps>
 #>
 param(
   [Parameter(Mandatory)][string]$Agent,
@@ -87,13 +89,28 @@ function Get-BriefLintProblems([string]$bodyText, [bool]$isReadOnly) {
   return @($problems)
 }
 
+# ---- dependencies: "Depends-on: id1, id2" ----
+# A task may not start until every listed task is verified-good (result STATUS: done plus CHECK: pass/none).
+# When they are not, dispatch records a queued request instead of starting a worker; wait.ps1 releases it.
+# A queued task holds no scope, so scope guards are only checked when it is released.
+$deps = @(Get-BriefDeps $brief)
+if ($deps.Count) {
+  $missingDep = Find-MissingDep $orch $Id
+  if ($missingDep) { throw "Depends-on: task '$missingDep' has no brief (.orch/tasks/$missingDep.md)" }
+  $cycle = Find-DepCycle $orch $Id
+  if ($cycle) { throw "Depends-on cycle refused: $cycle" }
+}
+$depsGood = $true
+foreach ($d in $deps) { if (-not (Test-TaskVerifiedGood $orch $d)) { $depsGood = $false; break } }
+$queueing = ($deps.Count -gt 0 -and -not $depsGood)
+
 # ---- guards: never interfere with work that is still running (this session or an earlier one) ----
 $scope = if ($ReadOnly) { @('(read-only)') } else { @(Get-Scope $brief) }
 if (-not $Force) {
   $active = @(Get-ActiveTasks $orch $cfg)
   if ($active | Where-Object Id -eq $Id) { throw "Task '$Id' is still running. Wait, cancel it (cancel.ps1), or pick a new id." }
   if (-not $scope.Count) { throw "Brief has no 'Scope:' line. Add one (files/folders the worker may edit), or use -ReadOnly." }
-  if (-not $Worktree) {
+  if (-not $queueing -and -not $Worktree) {
     foreach ($t in $active) {
       $hit = Test-ScopeOverlap $scope $t.Scope
       if ($hit) { throw "Scope conflict with running task '$($t.Id)' ($($t.Agent), idle $($t.IdleMin)m): $hit. Wait, use -Worktree, or -Force." }
@@ -133,6 +150,33 @@ $stale = @($result, "$orch/results/$Id.check", "$orch/logs/$Id.cancelled",
   "$orch/logs/$Id.agystate.json", "$orch/logs/$Id.tokens.json",
   "$orch/logs/$Id.verify.ps1", "$orch/logs/$Id.verify.out", "$orch/logs/$Id.verify.out.err")
 foreach ($f in $stale) { if (Test-Path $f) { Remove-Item $f -Force } }
+
+# ---- dependencies not verified-good yet: record a queued request, start nothing ----
+# The meta carries everything a release needs (agent/model/flags). No pid/conv, no port block and no
+# worktree are created now: the task holds no scope until wait.ps1 re-dispatches it.
+if ($queueing) {
+  $qworkdir = $Root; $qbranch = $null
+  if ($Worktree) {
+    if (Test-GitRepo $Root) {
+      $repo = Split-Path $Root -Leaf
+      $wtBase = X ($cfg.worktree_dir.Replace('{repo}', $repo))
+      if (-not [IO.Path]::IsPathRooted($wtBase)) { $wtBase = Join-Path $Root $wtBase }
+      $qworkdir = [IO.Path]::GetFullPath((Join-Path $wtBase $Id))
+    }
+    $qbranch = "orch/$Id"
+  }
+  $qcheck = Get-CheckCommand $brief
+  $qmeta = [ordered]@{ id = $Id; agent = $Agent; model = $(if ($Model) { $Model } else { '(agent default)' })
+    started = (Get-Date).ToString('o'); pid = $null; conv = $null
+    workdir = $qworkdir; worktree = [bool]$Worktree; branch = $qbranch; readonly = [bool]$ReadOnly; port_base = $null
+    scope = @($scope | ForEach-Object { [string]$_ }); check_cmd = $(if ($qcheck) { [string]$qcheck } else { $null })
+    base_sha = $null; baseline = $null; retries = 0; queued = $true; depends_on = @($deps) }
+  Save-Meta $orch ([pscustomobject]$qmeta)
+  try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { }
+  Write-Event $orch @{ ev = 'queued'; id = $Id; agent = $Agent; deps = @($deps) }
+  "QUEUED $Id waiting for: $($deps -join ', ')"
+  return
+}
 
 # ---- work directory (shared tree or isolated worktree) ----
 $workdir = $Root; $branch = $null
@@ -314,7 +358,8 @@ $meta = [ordered]@{ id = $Id; agent = $Agent; model = ''; started = (Get-Date).T
   scope = @($scope | ForEach-Object { [string]$_ }); check_cmd = $(if ($checkCmd) { [string]$checkCmd } else { $null })
   base_sha = if (Test-GitRepo $workdir) { (git -C $workdir rev-parse HEAD 2>$null) } else { $null }
   baseline = $baseline
-  retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 } }
+  retries = if ($Retry -and $old) { [int]$old.retries + 1 } else { 0 }
+  depends_on = @($deps) }
 
 if ($Agent -eq 'agy') {
   # ---------------- Antigravity (local agentapi) ----------------

@@ -140,6 +140,59 @@ function Get-TaskCheckCommand([string]$orch, [string]$id, $meta) {
   Get-CheckCommand (Join-Path $orch "tasks/$id.md")
 }
 
+# ---- dependencies: the brief's "Depends-on: id1, id2" line ----
+# A task may not start until every listed task is verified-good: result STATUS is done and the
+# independent check says CHECK: pass (or CHECK: none).
+function Get-BriefDeps([string]$brief) {
+  $v = Get-BriefField $brief 'Depends[- ]on'
+  if (-not $v) { return @() }
+  @($v -split '[,;\s]+' | ForEach-Object { $_.Trim().Trim('`', '"', "'") } | Where-Object { $_ })
+}
+
+# Deps of a task: the queued meta keeps the list it was queued with (the brief may have changed since);
+# for everything else the brief is the source.
+function Get-TaskDeps([string]$orch, [string]$id, $meta) {
+  if (-not $meta) { $meta = Get-Meta $orch $id }
+  if ($meta -and $meta.PSObject.Properties['queued'] -and $meta.queued -and $meta.PSObject.Properties['depends_on']) {
+    return @($meta.depends_on | Where-Object { $_ } | ForEach-Object { "$_" })
+  }
+  @(Get-BriefDeps (Join-Path $orch "tasks/$id.md"))
+}
+
+# First dependency reachable from $id that has no brief (a dep id without a brief is an error), else $null.
+function Find-MissingDep([string]$orch, [string]$id, [string[]]$Seen = @()) {
+  foreach ($d in @(Get-BriefDeps (Join-Path $orch "tasks/$id.md"))) {
+    if (-not (Test-Path (Join-Path $orch "tasks/$d.md"))) { return $d }
+    if ($Seen -contains $d) { continue }
+    $m = Find-MissingDep $orch $d (@($Seen) + $d)
+    if ($m) { return $m }
+  }
+  return $null
+}
+
+# Dependency cycle reachable from $id as "a -> b -> a", else $null.
+function Find-DepCycle([string]$orch, [string]$id, [string[]]$Path = @()) {
+  $p = @($Path) + $id
+  foreach ($d in @(Get-BriefDeps (Join-Path $orch "tasks/$id.md"))) {
+    if ($p -contains $d) { return (($p + $d) -join ' -> ') }
+    if (Test-Path (Join-Path $orch "tasks/$d.md")) {
+      $c = Find-DepCycle $orch $d $p
+      if ($c) { return $c }
+    }
+  }
+  return $null
+}
+
+function Test-TaskVerifiedGood([string]$orch, [string]$id) {
+  $res = Join-Path $orch "results/$id.md"
+  $chk = Join-Path $orch "results/$id.check"
+  if (-not (Test-Path $res) -or -not (Test-Path $chk)) { return $false }
+  $st = @(Get-Content $res -ErrorAction SilentlyContinue | Where-Object { $_ -match '^STATUS:' } | Select-Object -First 1)
+  if (-not $st.Count -or $st[0] -notmatch '^STATUS:\s*done\b') { return $false }
+  $first = @(Get-Content $chk -ErrorAction SilentlyContinue | Select-Object -First 1)
+  [bool]($first.Count -and $first[0] -match '^CHECK:\s*(pass|none)\b')
+}
+
 function Test-InScope([string]$file, [string[]]$scope) {
   $f = ConvertTo-RelPath $file
   foreach ($s in $scope) { if ($f -eq $s -or $f.StartsWith("$s/")) { return $true } }
@@ -175,7 +228,7 @@ function Test-ResultComplete([string]$resPath) {
          ($lines | Where-Object { $_ -match '^SUMMARY:' } | Select-Object -First 1))
 }
 
-# State of one task: pending | running | stalled | dead | done | blocked | failed | cancelled
+# State of one task: pending | queued | running | stalled | dead | done | blocked | failed | cancelled
 function Get-TaskState([string]$orch, [string]$id, $cfg) {
   $res = Join-Path $orch "results/$id.md"
   $meta = Get-Meta $orch $id
@@ -188,6 +241,9 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
     return [pscustomobject]$o
   }
   if (-not $meta) { return [pscustomobject]$o }
+  # A queued request has no worker and holds no scope: it is not active. It becomes running only when
+  # wait.ps1 re-dispatches it after its dependencies are verified-good.
+  if ($meta.PSObject.Properties['queued'] -and $meta.queued) { $o.State = 'queued'; return [pscustomobject]$o }
   $idle = ((Get-Date) - (Get-LastActivity $orch $meta $cfg)).TotalMinutes
   $o.IdleMin = [int]$idle
   if ($meta.pid) {
