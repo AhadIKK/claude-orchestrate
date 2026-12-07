@@ -112,7 +112,7 @@ $gitErr = $script:ChangedFilesError
 $declared = @()
 if (Test-Path $resFile) {
   $fl = (Get-Content $resFile | Where-Object { $_ -match '^FILES:' } | Select-Object -First 1) -replace '^FILES:\s*', ''
-  if ($fl -and $fl -notmatch '^(none|n/a|-)\s*$') { $declared = $fl -split ',' | ForEach-Object { ConvertTo-RelPath $_ } | Where-Object { $_ -and $_ -notmatch '^\.orch/' } }
+  if ($fl -and $fl -notmatch '^(none|unknown|n/a|-)\s*$') { $declared = $fl -split ',' | ForEach-Object { ConvertTo-RelPath $_ } | Where-Object { $_ -and $_ -notmatch '^\.orch/' } }
 }
 function Get-GitBlobHashes([string]$dir, [string[]]$paths) {
   $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
