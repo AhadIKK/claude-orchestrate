@@ -2,12 +2,12 @@
 Cross-project worker sessions: one self-contained HTML page with every orchestrate worker (OpenCode, Antigravity,
 Claude CLI, ...) in every project, running and past.
   -Open        open the page in the default browser
-  -Watch       regenerate every -Every seconds until Ctrl+C (the page reloads itself every 10s)
+  -Watch       regenerate every -Every seconds until Ctrl+C; the page then reloads itself at the same pace
   -Add dir     also track this project root (it is remembered); projects register themselves on dispatch
   -Out file    write here instead of ~/.claude/orchestrate/sessions.html
 Sources: projects.txt (roots that dispatched; env ORCH_PROJECTS) and history.jsonl (every verification; env
 ORCH_HISTORY). Live tasks come from each project's .orch folder; history-only rows are tasks whose .orch files were
-archived or deleted. Read-only except for -Add and the page itself.
+archived or deleted. Changes nothing in your projects except the small liveness files status/wait also keep up to date.
 #>
 param([switch]$Open, [switch]$Watch, [int]$Every = 10, [string[]]$Add = @(), [string]$Out = '')
 $ErrorActionPreference = 'Stop'
@@ -150,10 +150,13 @@ function Build-Page($data) {
   if (-not $agRows) { $agRows = '<tr><td colspan="6" class="empty">No sessions yet.</td></tr>' }
 
   $updated = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+  # only a -Watch run keeps rewriting the file, so only then does reloading show anything new
+  $refreshTag = if ($Watch) { "<meta http-equiv=`"refresh`" content=`"$Every`">" } else { '' }
+  $liveText = if ($Watch) { "live, reloads every ${Every}s" } else { 'snapshot (run sessions.ps1 -Watch for live updates)' }
   @"
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="10">
+$refreshTag
 <title>Orchestrate sessions</title>
 <style>
 :root{--bg:#f6f7f9;--panel:#fff;--text:#1d2330;--muted:#6b7385;--line:#e3e6ec;--run:#2f6fdb;--ok:#1f8a4c;--warn:#b7791f;--fail:#c0392b;--chip:#eef1f5}
@@ -177,7 +180,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}tr:last-child td{border-bot
 .p-ok{color:var(--ok)}.p-fail{color:var(--fail)}.p-muted,.p-none{color:var(--muted)}.tag{font-size:11px;color:var(--muted);font-weight:400}
 .empty{color:var(--muted);text-align:center;padding:20px}.proj{color:var(--muted)}
 </style></head><body>
-<header><h1>Orchestrate sessions</h1><span class="meta">$($data.Projects) project(s) &middot; updated $updated &middot; reloads every 10s</span></header>
+<header><h1>Orchestrate sessions</h1><span class="meta">$($data.Projects) project(s) &middot; updated $updated &middot; $liveText</span></header>
 <main>
 <section class="cards">
 $cardHtml

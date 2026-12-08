@@ -59,7 +59,8 @@ try {
   Assert-True ($html -match 'data-filter="archived"><span class="lbl">Archived</span><span class="val">1<') 'Archived card counts 1'
   Assert-True ($html -match 'data-filter="all"><span class="lbl">All sessions</span><span class="val">4<') 'All sessions counts 4'
   Assert-Contains $html '3 project(s)' 'header counts the 3 projects with an .orch folder'
-  Assert-Contains $html '<meta http-equiv="refresh" content="10">' 'page reloads itself'
+  Assert-NotContains $html 'http-equiv="refresh"' 'a one-off snapshot does not auto-reload'
+  Assert-Contains $html 'snapshot (run sessions.ps1 -Watch' 'a one-off page says it is a snapshot'
   Assert-True ($html -notmatch 'https?://') 'self-contained (no external assets)'
   Assert-True ($html.IndexOf('>sb-run<') -lt $html.IndexOf('>sa-done<')) 'running sessions are listed first'
 
