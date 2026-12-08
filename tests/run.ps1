@@ -24,6 +24,7 @@ function Stop-Tree([int]$procId) {
 
 # tests must never touch the real routing history; children inherit this
 $env:ORCH_HISTORY = Join-Path $tmp 'history.jsonl'
+$env:ORCH_PROJECTS = Join-Path $tmp 'projects.txt'
 $failed = @()
 foreach ($t in $tests) {
   $out = Join-Path $tmp "$($t.BaseName).out"

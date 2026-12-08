@@ -1,6 +1,9 @@
 # Regression test: wait.ps1 Show-Result must print the whole NOTES block (not just the NOTES: line),
 # cap it at 20 note lines, truncate each line to 300 chars, and point at the result file when cut.
 # Runs on Windows PowerShell 5.1 and pwsh 7.
+# never write into the real history or project registry, even when run on its own
+if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ('orch-history-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl') }
+if (-not $env:ORCH_PROJECTS) { $env:ORCH_PROJECTS = Join-Path ([IO.Path]::GetTempPath()) ('orch-projects-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt') }
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $wait = Join-Path $repo 'skills/orchestrate/scripts/wait.ps1'

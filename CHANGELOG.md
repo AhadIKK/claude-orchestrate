@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Sessions page:** `sessions.ps1` and `/orchestrate:sessions` write `~/.claude/orchestrate/sessions.html`, one page with every
+  worker session in every project (running, queued, done, failed, dead, cancelled, and archived ones from the history),
+  with agent, model, start, duration, check, scope and tokens, per-agent pass rates, state filters and search. Projects
+  register themselves on dispatch (`~/.claude/orchestrate/projects.txt`, env `ORCH_PROJECTS`); `-Add <dir>` adds an
+  older one. History lines now record the project `root`.
+
+### Fixed
+- Tests that don't use the shared harness could write into the real history when run on their own; they now use temp
+  files too.
+
 ## 0.2.9 (2026-12-07)
 
 ### Added

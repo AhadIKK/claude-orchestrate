@@ -5,6 +5,9 @@
 #  3. git failure while listing changes -> SCOPE: unknown (git error: ...), never "SCOPE: ok"
 #  4. wait.ps1 re-runs verify when results/<id>.md is newer than results/<id>.check
 # Builds throwaway repos in $env:TEMP; no real agents. Runs on Windows PowerShell 5.1 and pwsh 7.
+# never write into the real history or project registry, even when run on its own
+if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ('orch-history-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl') }
+if (-not $env:ORCH_PROJECTS) { $env:ORCH_PROJECTS = Join-Path ([IO.Path]::GetTempPath()) ('orch-projects-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt') }
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $verify = Join-Path $repoRoot 'skills/orchestrate/scripts/verify.ps1'

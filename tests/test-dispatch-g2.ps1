@@ -6,6 +6,9 @@
 #     verify.out, verify.out.err).
 # The dispatches point at a fake CLI agent registered through a temporary user config, which is
 # restored afterwards. Runs on Windows PowerShell 5.1 and pwsh 7.
+# never write into the real history or project registry, even when run on its own
+if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ('orch-history-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl') }
+if (-not $env:ORCH_PROJECTS) { $env:ORCH_PROJECTS = Join-Path ([IO.Path]::GetTempPath()) ('orch-projects-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt') }
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $dispatch = Join-Path $repo 'skills/orchestrate/scripts/dispatch.ps1'

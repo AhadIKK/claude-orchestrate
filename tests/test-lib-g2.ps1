@@ -1,6 +1,9 @@
 # Regression test for lib.ps1: partial results in Get-TaskState, NUL-delimited non-ASCII and rename
 # handling in Get-ChangedFiles, BaseSha committed diffs, and ChangedFilesError on git failures.
 # Runs on Windows PowerShell 5.1 and pwsh 7.
+# never write into the real history or project registry, even when run on its own
+if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ('orch-history-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl') }
+if (-not $env:ORCH_PROJECTS) { $env:ORCH_PROJECTS = Join-Path ([IO.Path]::GetTempPath()) ('orch-projects-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt') }
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $repoRoot 'skills/orchestrate/scripts/lib.ps1')

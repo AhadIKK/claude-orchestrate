@@ -295,6 +295,23 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
   [pscustomobject]$o
 }
 
+# Projects that ever dispatched a worker, one root per line (sessions.ps1 reads it). Env ORCH_PROJECTS overrides.
+function Get-ProjectsFile {
+  if ($env:ORCH_PROJECTS) { return $env:ORCH_PROJECTS }
+  Join-Path $HOME '.claude/orchestrate/projects.txt'
+}
+function Register-OrchProject([string]$root) {
+  try {
+    $f = Get-ProjectsFile
+    $root = (Resolve-Path $root).Path.TrimEnd('\', '/')
+    $known = if (Test-Path $f) { @(Get-Content $f | Where-Object { $_ }) } else { @() }
+    if ($known | Where-Object { $_.TrimEnd('\', '/') -eq $root }) { return }   # -eq is case-insensitive
+    $dir = Split-Path $f -Parent
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    Add-Content $f $root -Encoding utf8
+  } catch { }   # never break a dispatch over the registry
+}
+
 function Get-AllTasks([string]$orch, $cfg) {
   if (-not (Test-Path "$orch/tasks")) { return @() }
   Get-ChildItem "$orch/tasks" -Filter *.md | Sort-Object LastWriteTime | ForEach-Object { Get-TaskState $orch $_.BaseName $cfg }

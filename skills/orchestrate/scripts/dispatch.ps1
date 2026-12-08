@@ -417,6 +417,7 @@ else {
 }
 
 Save-Meta $orch ([pscustomobject]$meta); $script:StubPending = $false
+Register-OrchProject $Root   # for the cross-project sessions view (sessions.ps1)
 if (-not $env:ORCH_NO_BOARD) { try { & "$PSScriptRoot/board.ps1" -Root $Root | Out-Null } catch { } }   # keep .orch/board.md current
 Write-Event $orch @{ ev = 'dispatch'; id = $Id; agent = $Agent; model = $meta.model; worktree = [bool]$Worktree; readonly = [bool]$ReadOnly; retry = $meta.retries }
 "DISPATCHED $Agent $Id $($meta.model) $handle" + $(if ($Worktree) { " worktree=$workdir" } else { '' }) +

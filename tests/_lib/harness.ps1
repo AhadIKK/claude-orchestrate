@@ -23,6 +23,7 @@ $script:TestDirs = New-Object System.Collections.ArrayList
 # tests of the board itself remove this (Remove-Item Env:ORCH_NO_BOARD)
 $env:ORCH_NO_BOARD = '1'
 # never write test runs into the real routing history (~/.claude/orchestrate/history.jsonl)
+if (-not $env:ORCH_PROJECTS) { $env:ORCH_PROJECTS = Join-Path ([IO.Path]::GetTempPath()) ("orch-projects-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".txt") }
 if (-not $env:ORCH_HISTORY) { $env:ORCH_HISTORY = Join-Path ([IO.Path]::GetTempPath()) ("orch-history-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".jsonl") }
 
 function Assert-True([bool]$cond, [string]$what, [string]$detail = '') {

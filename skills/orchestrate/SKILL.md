@@ -25,6 +25,7 @@ Scripts: `<S>` = `${CLAUDE_SKILL_DIR}/scripts`. Run with PowerShell from the pro
 | `report.ps1 [-Out f.md]` | per-task time, outcome, check, worker tokens/cost |
 | `route.ps1 -Brief <id>` | recommend agent + model from past pass rates for this kind of task |
 | `dashboard.ps1 [-Open] [-Watch]` | live HTML dashboard (`.orch/dashboard.html`) for runs with many workers |
+| `sessions.ps1 [-Open] [-Watch] [-Add dir]` | every worker session in every project, running and past (`~/.claude/orchestrate/sessions.html`) |
 | `clean.ps1 [-Days n] [-WhatIf]` | archive finished tasks to `.orch/archive/` (keeps running and unintegrated worktree tasks) |
 
 ## Session start (avoid interfering with earlier sessions)

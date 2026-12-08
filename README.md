@@ -96,6 +96,9 @@ task's scope is flagged. Claude never reads a single line of worker logs.
   it prints nothing in projects that don't use the plugin.
 - **Dashboard:** `/orchestrate:dashboard` opens a live HTML page (tasks, checks, per-agent stats, events, messages);
   `status -Watch` gives the same in a terminal, and `.orch/board.md` keeps an always-current task table.
+- **All sessions, all projects:** `/orchestrate:sessions` opens one page with every worker you ever dispatched, in every
+  project: running, queued, done, failed, dead, cancelled and archived, with agent, model, duration, check, scope and
+  tokens, plus per-agent pass rates. Cards filter by state; a search box filters by project, task, agent or model.
 - **Handoff enforced:** a Stop hook asks Claude to rewrite `HANDOFF.md` when the session changed orchestration state.
 - **Other advisors:** Codex CLI or Gemini CLI can run the same protocol; see [docs/other-advisors.md](docs/other-advisors.md).
 - **Run report:** time, outcome, check result and worker tokens (OpenCode and Antigravity) per task, so you can measure what you saved.
@@ -130,6 +133,7 @@ Then ask for it in plain words:
 | `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | merge a worktree task back (asks before discarding) |
 | `/orchestrate:clean [days] [--whatif]` | archive finished tasks out of `.orch/` |
 | `/orchestrate:dashboard` | open the live HTML dashboard |
+| `/orchestrate:sessions` | every worker session across all projects, running and past |
 
 Claude drives the rest through the skill. The scripts live in `skills/orchestrate/scripts/` if you want to run
 them yourself: `dispatch`, `wait`, `verify`, `status -Watch`, `cancel`, `review`, `integrate`, `report`, `doctor`.

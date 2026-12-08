@@ -30,7 +30,7 @@ function Add-VerifyHistory([string]$checkLine, [string]$scopeLine) {
       $end = if (Test-Path -LiteralPath $res) { (Get-Item -LiteralPath $res).LastWriteTime } else { Get-Date }
       $mins = [math]::Round(($end - [datetime]$meta.started).TotalMinutes, 1)
     } catch { }
-    $rec = [ordered]@{ t = (Get-Date).ToString('o'); project = (Split-Path $Root -Leaf); id = $Id; agent = "$($meta.agent)"
+    $rec = [ordered]@{ t = (Get-Date).ToString('o'); project = (Split-Path $Root -Leaf); root = $Root; id = $Id; agent = "$($meta.agent)"
       model = "$($meta.model)"; kind = $kind; check = $chk; scope = $scp; minutes = $mins; readonly = [bool]$meta.readonly }
     $line = ($rec | ConvertTo-Json -Compress) + "`n"
     [IO.File]::AppendAllText($hist, $line, (New-Object System.Text.UTF8Encoding($false)))
