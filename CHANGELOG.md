@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.10 (2026-12-08)
 
 ### Added
+- **README: every command in one place.** The Commands section lists all 9 slash commands grouped by job (set up, watch,
+  act on a task, clean up) with an example each, plus a table of every script with its options; quick links at the top.
 - **Sessions page:** `sessions.ps1` and `/orchestrate:sessions` write `~/.claude/orchestrate/sessions.html`, one page with every
   worker session in every project (running, queued, done, failed, dead, cancelled, and archived ones from the history),
   with agent, model, start, duration, check, scope and tokens, per-agent pass rates, state filters and search. Projects

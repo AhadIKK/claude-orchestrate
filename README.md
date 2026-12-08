@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.9-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-8a90a2">
 </p>
 
 <p align="center">
@@ -28,6 +28,8 @@ reviews) goes to worker agents you already pay for:
 | **Optional** | Codex CLI, Gemini CLI, Aider, Claude CLI | whatever they're configured with | extra parallel capacity, a different model family for reviews |
 
 No server, no SDK, no framework. A Claude Code plugin, a few PowerShell scripts and plain Markdown files.
+
+**Jump to:** [Install](#install) · [Commands (9 slash commands)](#commands) · [Scripts](#scripts) · [Choose your models](#choose-your-models) · [Features](#features) · [Known limitations](#known-limitations)
 
 ## See it run
 
@@ -123,21 +125,54 @@ Then ask for it in plain words:
 
 ## Commands
 
-| Slash command | What it does |
-|---|---|
-| `/orchestrate:doctor` | preflight: CLIs, sign-in, model ids, git state (`-Deep` also test-calls Antigravity) |
-| `/orchestrate:status` | table of every task: state, idle time, check and scope result |
-| `/orchestrate:review [range] [focus]` | review panel on a diff, e.g. `/orchestrate:review HEAD~3..HEAD security` |
-| `/orchestrate:cancel <task-id>` | stop a worker and release its files |
-| `/orchestrate:report` | time, outcome, checks and worker tokens per task |
-| `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | merge a worktree task back (asks before discarding) |
-| `/orchestrate:clean [days] [--whatif]` | archive finished tasks out of `.orch/` |
-| `/orchestrate:dashboard` | open the live HTML dashboard |
-| `/orchestrate:sessions` | every worker session across all projects, running and past |
+**9 slash commands**, all starting with `/orchestrate:`. Type `/orchestrate` in Claude Code to see them in the menu.
+You rarely need them for the work itself: just ask Claude to *orchestrate* something and the skill dispatches,
+waits, checks and merges for you. The commands are for setting up, watching and cleaning up.
 
-Claude drives the rest through the skill. The scripts live in `skills/orchestrate/scripts/` if you want to run
-them yourself: `dispatch`, `wait`, `verify`, `status -Watch`, `cancel`, `review`, `integrate`, `report`, `doctor`.
+| Command | What it does | Example |
+|---|---|---|
+| **Set up** | | |
+| `/orchestrate:doctor` | Preflight check: worker CLIs installed and signed in, model ids valid, git state, sandbox engine. `-Deep` also test-calls Antigravity. | `/orchestrate:doctor` |
+| **Watch** | | |
+| `/orchestrate:status` | Table of every task in this project: state, idle time, check and scope result. | `/orchestrate:status` |
+| `/orchestrate:dashboard` | HTML dashboard for this project: tasks, checks, per-agent stats, events, messages. | `/orchestrate:dashboard` |
+| `/orchestrate:sessions` | One page with every worker session in **every** project, running and past. | `/orchestrate:sessions` |
+| `/orchestrate:report` | Time, outcome, checks and worker tokens per task. | `/orchestrate:report` |
+| **Act on a task** | | |
+| `/orchestrate:cancel <task-id>` | Stop a worker (and everything it started) and release its files. | `/orchestrate:cancel 1208-api` |
+| `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | Bring a worktree task home: merge it (only if its check passed), keep it, or discard it (asks first). | `/orchestrate:integrate 1208-api` |
+| `/orchestrate:review [range] [focus]` | Review panel: every worker reviews the diff in parallel, Claude merges the findings. | `/orchestrate:review HEAD~3..HEAD security` |
+| **Clean up** | | |
+| `/orchestrate:clean [days] [--whatif]` | Archive finished tasks out of `.orch/` (running and unmerged worktree tasks are kept). | `/orchestrate:clean 7 --whatif` |
 
+### Scripts
+
+Everything above is a thin wrapper around a PowerShell script in `skills/orchestrate/scripts/`, and Claude drives
+the rest of the workflow with the same scripts. Run any of them yourself from a project root:
+
+```powershell
+pwsh -File <plugin>/skills/orchestrate/scripts/status.ps1 -Watch
+```
+
+| Script | What it does | Slash command |
+|---|---|---|
+| `dispatch.ps1 -Agent oc\|agy\|claude -Id <id>` | Start a worker on a brief (`-Worktree`, `-ReadOnly`, `-Model`, `-Strict`, `-Retry`). | (Claude) |
+| `wait.ps1` | Wait for workers, auto-verify results, auto-retry dead ones, release queued tasks. | (Claude) |
+| `verify.ps1 -Id <id>` | Run the brief's check command and the scope audit again. | (Claude) |
+| `route.ps1 -Brief <id>` | Suggest the agent and model with the best pass rate for this kind of task. | (Claude) |
+| `status.ps1 [-Watch]` | Task table; `-Watch` refreshes it in the terminal. | `status` |
+| `dashboard.ps1 [-Open] [-Watch]` | Project HTML dashboard (`.orch/dashboard.html`). | `dashboard` |
+| `sessions.ps1 [-Open] [-Watch] [-Add dir]` | All-projects sessions page (`~/.claude/orchestrate/sessions.html`). | `sessions` |
+| `report.ps1` | Time, checks and tokens per task. | `report` |
+| `cancel.ps1 -Id <id>` | Stop a worker. | `cancel` |
+| `integrate.ps1 -Id <id>` | Merge, keep or discard a worktree task. | `integrate` |
+| `review.ps1` | Multi-agent review of a diff. | `review` |
+| `clean.ps1` | Archive finished tasks. | `clean` |
+| `doctor.ps1 [-Deep]` | Preflight check. | `doctor` |
+| `board.ps1` | Rewrite the task table in `.orch/board.md` (dispatch and wait do this for you). | |
+
+Internal, not meant to be run by hand: `lib.ps1`, `kind.ps1`, `run-worker.ps1`, and the hooks `session-start.ps1`
+and `session-stop.ps1`.
 ## Choose your models
 
 Defaults live in `skills/orchestrate/config.json` (empty model = the agent's own default). Override any key in
