@@ -297,16 +297,55 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
 
 # Runs `opencode models` with its output in a temp file and a time limit. Not a pipe: `opencode models` can start a
 # background OpenCode server that inherits the handles and never exits, which would hold the caller's output open.
-function Invoke-OcModelsList([string]$exe, [int]$TimeoutSec = 45) {
+function Invoke-OcCapture([string]$exe, [string[]]$argv, [int]$TimeoutSec = 45, [switch]$WithStderr) {
   $out = [IO.Path]::GetTempFileName(); $err = [IO.Path]::GetTempFileName()
   try {
-    $sp = @{ FilePath = $exe; ArgumentList = 'models'; PassThru = $true; RedirectStandardOutput = $out; RedirectStandardError = $err }
-    if ($script:OnWindows) { $sp.WindowStyle = 'Hidden' }
-    $p = Start-Process @sp
+    if ($script:OnWindows) {
+      # Start-Process with -Redirect* makes the child inherit every inheritable handle, the caller's output pipe
+      # included, and the server OpenCode may start keeps it forever. Without -Redirect* Start-Process does not
+      # inherit handles, so cmd does the redirecting into the temp files.
+      $line = '/d /s /c ""' + $exe + '" ' + ($argv -join ' ') + ' >"' + $out + '" 2>"' + $err + '""'
+      $p = Start-Process $env:ComSpec -ArgumentList $line -WindowStyle Hidden -PassThru
+    } else {
+      $p = Start-Process -FilePath $exe -ArgumentList $argv -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    }
     if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return @() }
-    @(Get-Content $out -ErrorAction SilentlyContinue | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    $files = if ($WithStderr) { @($out, $err) } else { @($out) }
+    @(Get-Content $files -ErrorAction SilentlyContinue | ForEach-Object { ("$_" -replace '\x1b\[[0-9;]*[A-Za-z]', '').Trim() } | Where-Object { $_ })
   } catch { @() }
   finally { Remove-Item $out, $err -Force -ErrorAction SilentlyContinue }
+}
+function Invoke-OcModelsList([string]$exe, [int]$TimeoutSec = 45) { Invoke-OcCapture $exe @('models') $TimeoutSec }
+
+# Options this OpenCode's `run` accepts (from `opencode run --help`), cached per exe path and file date.
+# Empty when the help can't be read: callers then keep every option.
+function Get-OcRunFlags([string]$exe) {
+  $cache = Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'opencode-run-flags.txt'
+  $stamp = try { "$exe|$((Get-Item $exe).LastWriteTimeUtc.Ticks)" } catch { "$exe|?" }
+  if (Test-Path $cache) {
+    $c = @(Get-Content $cache)
+    if ($c.Count -gt 1 -and $c[0] -eq $stamp) { return @($c | Select-Object -Skip 1) }
+  }
+  $help = @(Invoke-OcCapture $exe @('run', '--help') -WithStderr) -join "`n"
+  $flags = @([regex]::Matches($help, '(?<![\w-])--[a-z][a-z0-9-]*') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+  if ($flags.Count) {
+    try { $d = Split-Path $cache -Parent; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force $d | Out-Null }; Set-Content $cache (@($stamp) + $flags) -Encoding utf8 } catch { }
+  }
+  $flags
+}
+
+# Drop the options OpenCode versions differ on (--standalone is new; older npm builds print help and quit on it)
+# when this OpenCode doesn't list them. Returns @{ Args; Dropped }.
+function Select-OcArgs([string[]]$argv, [string[]]$supported) {
+  $r = @{ Args = @(); Dropped = @() }
+  if (-not $supported.Count) { $r.Args = @($argv); return $r }
+  $optional = @{ '--standalone' = 0; '--auto' = 0; '--format' = 1; '--agent' = 1 }   # flag -> number of values
+  for ($i = 0; $i -lt $argv.Count; $i++) {
+    $a = $argv[$i]
+    if ($optional.ContainsKey($a) -and $supported -notcontains $a) { $r.Dropped += $a; $i += $optional[$a]; continue }
+    $r.Args += $a
+  }
+  $r
 }
 
 # Models this user's OpenCode can actually use (`opencode models`), cached for an hour next to the project registry.

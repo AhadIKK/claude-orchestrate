@@ -53,6 +53,15 @@ try {
   Assert-True (($m2 -join ',') -eq ($m1 -join ',')) 'second read returns the same list'
   Assert-True (@(Get-Content $count).Count -eq 1) 'second read comes from the cache (CLI called once)'
 
+  Write-Host '-- a server left behind by opencode does not hold the caller''s output open'
+  $spawner = Join-Path $tmp 'spawner.cmd'
+  Set-Content $spawner @('@echo off', 'if "%1"=="models" (', '  start "" /b powershell -NoProfile -Command "Start-Sleep 25"', '  echo opencode/x-free', '  exit /b 0', ')', 'exit /b 0') -Encoding ascii
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $o = & $script:Shell -NoProfile -Command ". '$(Join-Path $S 'lib.ps1')'; Invoke-OcModelsList '$spawner'" 2>&1 | Out-String
+  $sw.Stop()
+  Assert-True ($o.Trim() -eq 'opencode/x-free') "reads the output (got '$($o.Trim())')"
+  Assert-True ($sw.Elapsed.TotalSeconds -lt 15) "returns while the leftover process still runs (took $([int]$sw.Elapsed.TotalSeconds)s, the leftover lives 25s)"
+
   Write-Host '-- dispatch with a Go model on an account without Go'
   Use-MockAgent -Settings @{ oc_exe = $fake; oc_model = 'opencode-go/deepseek-v4.1-flash'; oc_model_cheap = 'opencode-go/qwen3.8-flash'
     oc_fallback = 'opencode-go/glm-5.4'; oc_free_models = @('opencode/deepseek-v4.1-flash-free', 'opencode/hy4-flash-free') }
@@ -73,5 +82,50 @@ try {
   Assert-Contains $out 'DISPATCHED oc g2 opencode/hy4-flash-free' 'available model is used as asked'
   $null = Invoke-Orch cancel.ps1 -Id g1 -Root $repo
   $null = Invoke-Orch cancel.ps1 -Id g2 -Root $repo
+
+  Write-Host '-- older OpenCode without --standalone (npm 1.19)'
+  function Set-FakeHelp([string[]]$helpFlags) {
+    $lines = @(
+      '@echo off',
+      'if "%1"=="models" (',
+      '  echo opencode/hy4-flash-free',
+      '  echo opencode/deepseek-v4.1-flash-free',
+      '  exit /b 0',
+      ')',
+      'if "%2"=="--help" (',
+      '  echo opencode run [message..]',
+      '  echo Options:') + @($helpFlags | ForEach-Object { "  echo       $_  some description" }) + @(
+      '  exit /b 0',
+      ')',
+      'exit /b 0')
+    Set-Content $fake $lines -Encoding ascii
+    Remove-Item (Join-Path $tmp 'opencode-run-flags.txt') -ErrorAction SilentlyContinue
+  }
+  Set-FakeHelp @('--model', '--auto', '--format', '--agent')
+  New-Brief $repo 'o1' @('Goal: x', 'Scope: c.txt')
+  $out = Invoke-Orch dispatch.ps1 -Agent oc -Id o1 -Root $repo -Model opencode/hy4-flash-free
+  Assert-Contains $out "doesn't support --standalone" 'warns that --standalone is unsupported'
+  Assert-Contains $out 'DISPATCHED oc o1' 'still dispatches'
+  $job = Get-Content (Join-Path $repo '.orch/logs/o1.job.json') -Raw | ConvertFrom-Json
+  $a = @($job.args)
+  Assert-True ($a -notcontains '--standalone') "worker runs without --standalone (args: $($a -join ' '))"
+  Assert-True (($a -join ' ') -eq 'run --auto --format json') "other options kept in order (got: $($a -join ' '))"
+  Assert-True (Test-Path (Join-Path $tmp 'opencode-run-flags.txt')) 'supported options are cached'
+
+  Set-FakeHelp @('--model')
+  New-Brief $repo 'o2' @('Goal: x', 'Scope: d.txt')
+  $out = Invoke-Orch dispatch.ps1 -Agent oc -Id o2 -Root $repo -Model opencode/hy4-flash-free -ReadOnly
+  $job = Get-Content (Join-Path $repo '.orch/logs/o2.job.json') -Raw | ConvertFrom-Json
+  Assert-True ((@($job.args) -join ' ') -eq 'run') "unsupported options and their values dropped (got: $(@($job.args) -join ' '))"
+  Assert-Contains $out "doesn't support --agent" 'warns that read-only is not enforced'
+
+  Write-Host '-- current OpenCode keeps every option'
+  Set-FakeHelp @('--model', '--standalone', '--auto', '--format', '--agent')
+  New-Brief $repo 'o3' @('Goal: x', 'Scope: e.txt')
+  $out = Invoke-Orch dispatch.ps1 -Agent oc -Id o3 -Root $repo -Model opencode/hy4-flash-free
+  Assert-NotContains $out "doesn't support" 'no warning when every option is supported'
+  $job = Get-Content (Join-Path $repo '.orch/logs/o3.job.json') -Raw | ConvertFrom-Json
+  Assert-True ((@($job.args) -join ' ') -eq 'run --standalone --auto --format json') "all options kept (got: $(@($job.args) -join ' '))"
+  foreach ($id in 'o1', 'o2', 'o3') { $null = Invoke-Orch cancel.ps1 -Id $id -Root $repo }
 } finally { Remove-TestRepos }
 Complete-Test 'OpenCode model guard'

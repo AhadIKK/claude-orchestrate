@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.14 (2026-12-14)
+
+### Fixed
+- **Older OpenCode versions work again.** OpenCode from npm (1.19.x) has no `run --standalone` and printed its help and quit,
+  so every OpenCode worker failed. Dispatch now reads `opencode run --help` (cached per OpenCode install) and leaves out the
+  options that version lacks (`--standalone`, `--auto`, `--format`, `--agent`), with a warning saying what that costs.
+  `doctor` reports a missing option and suggests updating OpenCode. No `ocx` workaround is needed any more.
+- **`opencode models` really can't hang the caller now.** On Windows, `Start-Process` with output redirection let the
+  background OpenCode server inherit the caller's output pipe (the 0.2.13 fix still did). It now runs through `cmd` without
+  handle inheritance, and a regression test checks that a leftover process can't hold the output open.
+
 ## 0.2.13 (2026-12-14)
 
 ### Fixed

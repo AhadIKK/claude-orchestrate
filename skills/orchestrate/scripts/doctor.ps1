@@ -43,6 +43,9 @@ if ($oc) {
       if ($models -contains $v) { Ok "$k = $v" } else { Fail ("$k = $v is not in 'opencode models'" + $(if ($v -like 'opencode-go/*') { ' (Go models need the paid OpenCode Go plan; free ones are opencode/*-free)' } else { '' }) + '; dispatch will use a free model instead') }
     }
     if (-not $cfg.oc_model) { Warn 'oc_model is empty: OpenCode will use its own default model' }
+    $rf = @(Get-OcRunFlags $oc)
+    $missing = @('--standalone', '--auto', '--format', '--agent' | Where-Object { $rf.Count -and $rf -notcontains $_ })
+    if ($missing.Count) { Warn "this OpenCode's 'run' lacks $($missing -join ', ') (older version): workers still run without them; update OpenCode for the full feature set" }
   }
 } else { Fail 'OpenCode CLI not found (install OpenCode, or set oc_exe)' }
 

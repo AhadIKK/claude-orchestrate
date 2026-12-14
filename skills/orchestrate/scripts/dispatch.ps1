@@ -408,6 +408,16 @@ else {
   }
   $args0 = if ($ReadOnly -and $def.readonly_args) { $def.readonly_args } else { $def.args }
   if ($ReadOnly -and -not $def.readonly_args) { Write-Warning "$Agent has no enforced read-only mode; relying on the contract." }
+  if ($Agent -eq 'oc') {
+    # OpenCode versions differ: leave out options this one doesn't list in `opencode run --help`
+    $sel = Select-OcArgs @($args0) (Get-OcRunFlags $exe)
+    if ($sel.Dropped.Count) {
+      $why = @{ '--standalone' = 'cancel may leave its server running'; '--auto' = 'it may stop to ask for permission'
+        '--format' = 'token counts are not reported'; '--agent' = 'read-only is not enforced, only the contract' }
+      foreach ($d in $sel.Dropped) { Write-Warning "This OpenCode doesn't support $d; running without it ($($why[$d])). Update OpenCode to restore it." }
+      $args0 = @($sel.Args)
+    }
+  }
   # A worktree lives outside the repo, so .orch (brief, results, board) is outside the worker's work directory:
   # grant access explicitly for agents that sandbox file access to their cwd (e.g. Claude CLI --add-dir).
   if ($workdir -ne $Root -and $def.add_dir_flag) { $args0 = @($args0) + @($def.add_dir_flag, $orch.Replace('\', '/')) }
