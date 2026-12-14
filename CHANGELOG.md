@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.13 (2026-12-14)
 
 ### Fixed
 - `opencode models` (dispatch's model check, `doctor`, `/orchestrate:models`) now runs with its output in a temp file and a
