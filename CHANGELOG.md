@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`/orchestrate:models`** (`models.ps1`): shows which model each worker uses (and whether it comes from your config or
+  the plugin), and lists the OpenCode models your account can use, split into free, other OpenCode Zen, Go plan and other
+  providers. `free` / `go` switch OpenCode between the free defaults and the Go plan models (`oc_go_models`), refusing
+  Go without Go access; `-Model` / `-Cheap` / `-Fallback` / `-Agy` set single models, checked against your account.
+  Writes only your own config and keeps every other key in it.
+
 ## 0.2.11 (2026-12-14)
 
 ### Fixed
