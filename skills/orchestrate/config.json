@@ -1,8 +1,9 @@
 {
   "oc_exe": "%LOCALAPPDATA%/Programs/ai.opencode.desktop/resources/opencode-cli.exe",
-  "oc_model": "",
-  "oc_model_cheap": "",
-  "oc_fallback": "",
+  "oc_model": "opencode/deepseek-v4.1-flash-free",
+  "oc_model_cheap": "opencode/hy4-flash-free",
+  "oc_fallback": "opencode/hy4-flash-free",
+  "oc_free_models": ["opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free", "opencode/mimo-v2.6-flash-free", "opencode/nemotron-3.5-super-vl-free"],
 
   "agy_app": "%LOCALAPPDATA%/Programs/antigravity/Antigravity.exe",
   "agy_ls": "%LOCALAPPDATA%/Programs/antigravity/resources/bin/language_server.exe",

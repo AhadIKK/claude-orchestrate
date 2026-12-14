@@ -397,6 +397,15 @@ else {
   if (-not $Model) { $Model = $def.model } elseif ($Model -eq 'cheap') { $Model = if ($def.model_cheap) { $def.model_cheap } else { $def.model } }
   $models = @($Model)
   if ($def.fallback -and $def.fallback -ne $Model) { $models += $def.fallback }
+  if ($Agent -eq 'oc' -and @($models | Where-Object { $_ }).Count) {
+    # Only run models this user's OpenCode can use: an opencode-go/* model needs the paid Go plan, and a free model
+    # id can be retired. Unknown ids are dropped; if none is left, an available free model is used instead.
+    $chk = Resolve-OcModels $models (Get-OcModels $exe) $cfg
+    foreach ($d in $chk.Dropped) { Write-Warning "OpenCode model '$d' is not available to this account ('opencode models'); skipping it." }
+    if ($chk.Substitute) { Write-Warning "Using the free model '$($chk.Substitute)' instead. Set oc_model in ~/.claude/orchestrate.config.json to choose." }
+    elseif (-not $chk.Models.Count) { throw "None of the OpenCode models ($($models -join ', ')) is available and no free model was found. Run 'opencode models' and set oc_model in ~/.claude/orchestrate.config.json." }
+    $models = @($chk.Models); $Model = $models[0]
+  }
   $args0 = if ($ReadOnly -and $def.readonly_args) { $def.readonly_args } else { $def.args }
   if ($ReadOnly -and -not $def.readonly_args) { Write-Warning "$Agent has no enforced read-only mode; relying on the contract." }
   # A worktree lives outside the repo, so .orch (brief, results, board) is outside the worker's work directory:

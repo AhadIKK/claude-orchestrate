@@ -17,6 +17,10 @@
   `oc_fallback`; Antigravity: `agy_model`, `agy_model_cheap`).
 - Use `-Model cheap` for renames, formatting, summaries, simple docs, read-only research digests.
 - Empty model = the agent's own default. Override any key in `~/.claude/orchestrate.config.json`.
+- **Don't pick model ids yourself.** Omit `-Model` (the user's configured model) or use `-Model cheap`. Pass an
+  explicit id only when the user names one or `route.ps1` recommends one. Never copy ids from docs or examples:
+  `opencode-go/*` models need a paid plan the user may not have. Dispatch skips OpenCode models the account can't use
+  and falls back to a free one; if it prints that warning, tell the user rather than retrying with another id.
 - Antigravity accepts `flash_lite`, `flash`, `pro` or a catalog id; unknown ids fall back to the tier.
 
 ## Shared tree or worktree?

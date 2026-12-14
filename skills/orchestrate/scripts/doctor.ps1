@@ -40,7 +40,7 @@ if ($oc) {
     foreach ($k in 'oc_model', 'oc_model_cheap', 'oc_fallback') {
       $v = $cfg.$k
       if (-not $v) { continue }
-      if ($models -contains $v) { Ok "$k = $v" } else { Fail "$k = $v is not in 'opencode models'" }
+      if ($models -contains $v) { Ok "$k = $v" } else { Fail ("$k = $v is not in 'opencode models'" + $(if ($v -like 'opencode-go/*') { ' (Go models need the paid OpenCode Go plan; free ones are opencode/*-free)' } else { '' }) + '; dispatch will use a free model instead') }
     }
     if (-not $cfg.oc_model) { Warn 'oc_model is empty: OpenCode will use its own default model' }
   }

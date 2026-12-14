@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb68b"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%2FLinux%20(experimental)-4c8df6">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-8a90a2">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.11-8a90a2">
 </p>
 
 <p align="center">
@@ -175,23 +175,31 @@ Internal, not meant to be run by hand: `lib.ps1`, `kind.ps1`, `run-worker.ps1`, 
 and `session-stop.ps1`.
 ## Choose your models
 
-Defaults live in `skills/orchestrate/config.json` (empty model = the agent's own default). Override any key in
-`~/.claude/orchestrate.config.json`; it survives plugin updates:
+Defaults live in `skills/orchestrate/config.json`. **Out of the box, OpenCode workers use free models**
+(`opencode/deepseek-v4.1-flash-free`, cheap and fallback `opencode/hy4-flash-free`), so the plugin works without
+any paid plan. Override any key in `~/.claude/orchestrate.config.json`; it survives plugin updates.
+
+**Have the paid OpenCode Go plan?** Switch to Go models in your own config:
 
 ```json
 {
-  "oc_model":        "opencode-go/kimi-k3",
+  "oc_model":        "opencode-go/deepseek-v4.1-flash",
   "oc_model_cheap":  "opencode-go/qwen3.8-flash",
   "oc_fallback":     "opencode-go/glm-5.4",
   "agy_model":       "pro",
-  "agy_model_cheap": "flash",
-  "agents": { "codex": { "model": "gpt-5.6" } }
+  "agy_model_cheap": "flash"
 }
 ```
+
+Run `opencode models` to see what your account can use (`opencode-go/...` needs Go; `opencode/...-free` is free).
+Dispatch checks every OpenCode model against that list: a model your account can't use (a Go model without Go,
+or a retired free model) is skipped with a warning, and a free model from `oc_free_models` is used instead, so a
+worker never starts on a model that can only fail. `/orchestrate:doctor` flags unavailable models in your config.
 
 | Key | Meaning |
 |---|---|
 | `oc_model` / `oc_model_cheap` / `oc_fallback` | OpenCode models (`opencode models` lists them, any `provider/model`) |
+| `oc_free_models` | free OpenCode models to fall back to, in order, when a configured model isn't available |
 | `agy_model` / `agy_model_cheap` | Antigravity: `flash_lite`, `flash`, `pro`, or a catalog id; unknown ids fall back to the tier |
 | `agents.<name>` | optional CLIs: `exe`, `args`, `readonly_args`, `model_flag`, `prompt_flag`, `model`, `model_cheap`, `fallback` |
 | `stall_minutes` / `dead_minutes` / `max_retries` | liveness thresholds and automatic retries |

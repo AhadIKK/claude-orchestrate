@@ -295,6 +295,38 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
   [pscustomobject]$o
 }
 
+# Models this user's OpenCode can actually use (`opencode models`), cached for an hour next to the project registry.
+# Empty array when the list can't be read (offline, CLI error): callers then skip checking.
+function Get-OcModels([string]$exe) {
+  $cache = Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'opencode-models.txt'
+  if ((Test-Path $cache) -and ((Get-Date) - (Get-Item $cache).LastWriteTime).TotalMinutes -lt 60) {
+    $c = @(Get-Content $cache | Where-Object { $_ -match '^\S+/\S+$' })
+    if ($c.Count) { return $c }
+  }
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $list = @(& $exe models 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\S+/\S+$' }) } catch { $list = @() }
+  finally { $ErrorActionPreference = $eap }
+  if ($list.Count) {
+    try { $d = Split-Path $cache -Parent; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force $d | Out-Null }; Set-Content $cache $list -Encoding utf8 } catch { }
+  }
+  $list
+}
+
+# Keep only models the user can use; if none is left, pick a free one (oc_free_models order, then any opencode/*-free).
+# Returns @{ Models; Dropped; Substitute }.
+function Resolve-OcModels([string[]]$wanted, [string[]]$available, $cfg) {
+  $r = @{ Models = @(); Dropped = @(); Substitute = $null }
+  $wanted = @($wanted | Where-Object { $_ })
+  if (-not $available.Count) { $r.Models = $wanted; return $r }   # can't check: leave as is
+  foreach ($m in $wanted) { if ($available -contains $m) { $r.Models += $m } else { $r.Dropped += $m } }
+  if (-not $r.Models.Count -and $wanted.Count) {
+    $pref = @($cfg.oc_free_models | Where-Object { $_ }) + @($available | Where-Object { $_ -match '^opencode/.+-free$' })
+    $pick = $pref | Where-Object { $available -contains $_ } | Select-Object -First 1
+    if ($pick) { $r.Models = @($pick); $r.Substitute = $pick }
+  }
+  $r
+}
+
 # Projects that ever dispatched a worker, one root per line (sessions.ps1 reads it). Env ORCH_PROJECTS overrides.
 function Get-ProjectsFile {
   if ($env:ORCH_PROJECTS) { return $env:ORCH_PROJECTS }

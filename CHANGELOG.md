@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.11 (2026-12-14)
+
+### Fixed
+- **OpenCode workers no longer start on models the account can't use.** Out of the box OpenCode now uses free models
+  (`opencode/deepseek-v4.1-flash-free`, cheap and fallback `opencode/hy4-flash-free`) instead of OpenCode's own default.
+  Dispatch checks every OpenCode model against `opencode models` (cached for an hour): an unavailable one (a paid
+  `opencode-go/*` model without the Go plan, a retired free model, an id Claude picked from an example) is skipped with
+  a warning, and a free model from the new `oc_free_models` list is used instead. Users with the Go plan switch to Go
+  models in `~/.claude/orchestrate.config.json` (README shows how); their setup is unchanged.
+- The routing guide tells Claude to omit `-Model` or use `-Model cheap`, and never to copy model ids from docs.
+- `doctor` explains that `opencode-go/*` models need the Go plan.
+
 ## 0.2.10 (2026-12-08)
 
 ### Added
