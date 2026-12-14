@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 (2026-12-14)
 
 ### Added
 - **`/orchestrate:models`** (`models.ps1`): shows which model each worker uses (and whether it comes from your config or
