@@ -33,7 +33,7 @@ $oc = X $cfg.oc_exe
 if (-not ($oc -and (Test-Path $oc))) { $oc = (Get-Command opencode-cli, opencode -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
 if ($oc) {
   Ok "OpenCode CLI: $oc"
-  $models = @(& $oc models 2>$null)
+  $models = @(Invoke-OcModelsList $oc | Where-Object { $_ -match '^\S+/\S+$' })   # not a pipe: see lib.ps1
   if (-not $models.Count) { Fail 'OpenCode returned no models: sign in to a provider (opencode auth login)' }
   else {
     Ok "OpenCode: $($models.Count) models available"

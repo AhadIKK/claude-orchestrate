@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `opencode models` (dispatch's model check, `doctor`, `/orchestrate:models`) now runs with its output in a temp file and a
+  45-second limit. Run through a pipe, the background OpenCode server it can start inherited the pipe and never exited,
+  so the caller's output never closed and the command looked hung.
+
 ## 0.2.12 (2026-12-14)
 
 ### Added

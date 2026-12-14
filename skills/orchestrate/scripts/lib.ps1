@@ -295,6 +295,20 @@ function Get-TaskState([string]$orch, [string]$id, $cfg) {
   [pscustomobject]$o
 }
 
+# Runs `opencode models` with its output in a temp file and a time limit. Not a pipe: `opencode models` can start a
+# background OpenCode server that inherits the handles and never exits, which would hold the caller's output open.
+function Invoke-OcModelsList([string]$exe, [int]$TimeoutSec = 45) {
+  $out = [IO.Path]::GetTempFileName(); $err = [IO.Path]::GetTempFileName()
+  try {
+    $sp = @{ FilePath = $exe; ArgumentList = 'models'; PassThru = $true; RedirectStandardOutput = $out; RedirectStandardError = $err }
+    if ($script:OnWindows) { $sp.WindowStyle = 'Hidden' }
+    $p = Start-Process @sp
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return @() }
+    @(Get-Content $out -ErrorAction SilentlyContinue | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+  } catch { @() }
+  finally { Remove-Item $out, $err -Force -ErrorAction SilentlyContinue }
+}
+
 # Models this user's OpenCode can actually use (`opencode models`), cached for an hour next to the project registry.
 # Empty array when the list can't be read (offline, CLI error): callers then skip checking.
 function Get-OcModels([string]$exe) {
@@ -303,9 +317,7 @@ function Get-OcModels([string]$exe) {
     $c = @(Get-Content $cache | Where-Object { $_ -match '^\S+/\S+$' })
     if ($c.Count) { return $c }
   }
-  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  try { $list = @(& $exe models 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\S+/\S+$' }) } catch { $list = @() }
-  finally { $ErrorActionPreference = $eap }
+  $list = @(Invoke-OcModelsList $exe | Where-Object { $_ -match '^\S+/\S+$' })
   if ($list.Count) {
     try { $d = Split-Path $cache -Parent; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force $d | Out-Null }; Set-Content $cache $list -Encoding utf8 } catch { }
   }
