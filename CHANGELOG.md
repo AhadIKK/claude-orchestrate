@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.15 (2026-12-15)
 
 ### Added
 - **`/orchestrate:models test`** (`models.ps1 -Test`): sends every free OpenCode model (or `-Only` ids) a one-word prompt,
