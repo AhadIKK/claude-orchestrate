@@ -60,5 +60,36 @@ try {
   $c = Read-Cfg
   Assert-True ($c.oc_model_cheap -eq 'opencode-go/qwen3.8-flash') 'Go cheap model written'
   Assert-Contains $out 'Go plan (paid): 3' 'lists the Go models'
+
+  Write-Host '-- -Test'
+  # fake: "run -m <id> <prompt>"; good-fast answers at once, good-slow after a moment, broken errors, hang never answers
+  $fake2 = Join-Path $tmp 'opencode2.cmd'
+  Set-Content $fake2 @(
+    '@echo off',
+    'if "%1"=="models" (',
+    '  echo opencode/good-slow-free',
+    '  echo opencode/good-fast-free',
+    '  echo opencode/broken-free',
+    '  echo opencode-go/paid',
+    '  exit /b 0',
+    ')',
+    'if "%3"=="opencode/good-fast-free" ( echo PONG & exit /b 0 )',
+    'if "%3"=="opencode/good-slow-free" ( ping -n 3 127.0.0.1 >nul & echo PONG & exit /b 0 )',
+    'if "%3"=="opencode/broken-free" ( echo Error: Upstream request failed: Model is unavailable. & exit /b 1 )',
+    'exit /b 0') -Encoding ascii
+  Remove-Item (Join-Path $tmp 'opencode-models.txt') -ErrorAction SilentlyContinue
+  $c = Read-Cfg; $c | Add-Member oc_exe $fake2 -Force; ($c | ConvertTo-Json -Depth 5) | Set-Content $cfgFile -Encoding utf8
+  $out = Invoke-Orch models.ps1 -Test
+  Assert-Contains $out 'Testing 3 model(s)' 'tests only the free models'
+  Assert-Contains $out 'Working (2 of 3)' 'counts the working models'
+  Assert-True ($out.IndexOf('opencode/good-fast-free') -lt $out.IndexOf('opencode/good-slow-free')) 'fastest first'
+  Assert-Contains $out 'Model is unavailable' 'shows why a model failed'
+  Assert-NotContains $out 'opencode-go/paid' 'paid models are not tested'
+  Assert-True (-not (Read-Cfg).PSObject.Properties['oc_free_models']) 'without -Save nothing is written'
+  $out = Invoke-Orch models.ps1 -Test -Save
+  Assert-Contains $out 'SET oc_free_models' '-Save reports the new order'
+  Assert-True (((Read-Cfg).oc_free_models -join ',') -eq 'opencode/good-fast-free,opencode/good-slow-free') "-Save writes the working models, fastest first (got $((Read-Cfg).oc_free_models -join ','))"
+  $out = Invoke-Orch models.ps1 -Test -Only opencode/broken-free
+  Assert-Contains $out 'Testing 1 model(s)' '-Only limits the test'
 } finally { Remove-TestRepos }
 Complete-Test 'models.ps1 shows and switches worker models'

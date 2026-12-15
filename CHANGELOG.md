@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`/orchestrate:models test`** (`models.ps1 -Test`): sends every free OpenCode model (or `-Only` ids) a one-word prompt,
+  4 at a time, and lists which ones answer, fastest first, and why the others failed. `-Save` writes the working ones as
+  `oc_free_models`, the order dispatch falls back through.
+
+### Changed
+- Free defaults from that test (two runs agreed): cheap `opencode/subq-savant-1.4-free` and fallback
+  `opencode/flint-v1.1-free` instead of `hy4-flash-free`, one of the slowest. `oc_free_models` lists the 9 working free models;
+  `tidepool-alpha-free` is out (`Model is unavailable`).
+
 ## 0.2.14 (2026-12-14)
 
 ### Fixed

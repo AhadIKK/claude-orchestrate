@@ -133,7 +133,7 @@ waits, checks and merges for you. The commands are for setting up, watching and 
 |---|---|---|
 | **Set up** | | |
 | `/orchestrate:doctor` | Preflight check: worker CLIs installed and signed in, model ids valid, git state, sandbox engine. `-Deep` also test-calls Antigravity. | `/orchestrate:doctor` |
-| `/orchestrate:models [free\|go\|<id>]` | Show which model each worker uses and the OpenCode models your account can use (free / Go); switch between free and Go, or pick any model. | `/orchestrate:models go` |
+| `/orchestrate:models [free\|go\|test\|<id>]` | Show which model each worker uses and the OpenCode models your account can use (free / Go); switch between free and Go, or pick any model. `test` sends each free model a short prompt and lists which answer, fastest first. | `/orchestrate:models test` |
 | **Watch** | | |
 | `/orchestrate:status` | Table of every task in this project: state, idle time, check and scope result. | `/orchestrate:status` |
 | `/orchestrate:dashboard` | HTML dashboard for this project: tasks, checks, per-agent stats, events, messages. | `/orchestrate:dashboard` |
@@ -170,7 +170,7 @@ pwsh -File <plugin>/skills/orchestrate/scripts/status.ps1 -Watch
 | `review.ps1` | Multi-agent review of a diff. | `review` |
 | `clean.ps1` | Archive finished tasks. | `clean` |
 | `doctor.ps1 [-Deep]` | Preflight check. | `doctor` |
-| `models.ps1 [-Use free\|go] [-Model id] [-Cheap id] [-Fallback id] [-Agy tier]` | Show and switch worker models (writes your own config). | `models` |
+| `models.ps1 [-Use free\|go] [-Model id] [-Cheap id] [-Fallback id] [-Agy tier] [-Test [-Save]]` | Show and switch worker models (writes your own config). | `models` |
 | `board.ps1` | Rewrite the task table in `.orch/board.md` (dispatch and wait do this for you). | |
 
 Internal, not meant to be run by hand: `lib.ps1`, `kind.ps1`, `run-worker.ps1`, and the hooks `session-start.ps1`
@@ -178,7 +178,7 @@ and `session-stop.ps1`.
 ## Choose your models
 
 Defaults live in `skills/orchestrate/config.json`. **Out of the box, OpenCode workers use free models**
-(`opencode/deepseek-v4.1-flash-free`, cheap and fallback `opencode/hy4-flash-free`), so the plugin works without
+(`opencode/deepseek-v4.1-flash-free`, cheap `opencode/subq-savant-1.4-free`, fallback `opencode/flint-v1.1-free`), so the plugin works without
 any paid plan. Override any key in `~/.claude/orchestrate.config.json`; it survives plugin updates.
 
 **Have the paid OpenCode Go plan?** Run `/orchestrate:models go` (it checks your account has Go first), or put Go models in your own config:

@@ -7,10 +7,12 @@ ORCH_USER_CONFIG), which survives plugin updates; every other key in it is kept.
   -Model <id>           OpenCode model for normal tasks     -Cheap <id>   for -Model cheap     -Fallback <id>  retry model
   -Agy <tier|id>        Antigravity model (flash_lite, flash, pro, or a catalog id)            -AgyCheap <tier|id>
   -Refresh              re-read `opencode models` instead of the one-hour cache
+  -Test [-Only ids]     send each free model (or the given ids) a one-word prompt: which answer, and how fast
+  -Test -Save           also save the working ones, fastest first, as oc_free_models (dispatch's fallback order)
 OpenCode ids are checked against `opencode models`; one this account can't use is refused.
 #>
 param([ValidateSet('', 'free', 'go')][string]$Use = '', [string]$Model = '', [string]$Cheap = '', [string]$Fallback = '',
-  [string]$Agy = '', [string]$AgyCheap = '', [switch]$Refresh)
+  [string]$Agy = '', [string]$AgyCheap = '', [switch]$Refresh, [switch]$Test, [string[]]$Only = @(), [switch]$Save, [int]$TestTimeoutSec = 60)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/lib.ps1"
 $userFile = if ($env:ORCH_USER_CONFIG) { $env:ORCH_USER_CONFIG } else { Join-Path $HOME '.claude/orchestrate.config.json' }
@@ -23,8 +25,57 @@ if (-not ($oc -and (Test-Path $oc))) { $oc = Find-Exe @('opencode-cli', 'opencod
 $avail = if ($oc) { @(Get-OcModels $oc) } else { @() }
 $hasGo = [bool]($avail | Where-Object { $_ -like 'opencode-go/*' })
 
+# ---------------- test ----------------
+# Send every free model (or -Only ids) a one-word prompt, 4 at a time, and list which answer and how fast.
+# -Save writes the working ones, fastest first, as oc_free_models in your config: the order dispatch falls back in.
+if ($Test) {
+  if (-not $oc) { throw 'OpenCode CLI not found.' }
+  if (-not $avail.Count) { throw "Couldn't read 'opencode models' (offline, or not signed in)." }
+  $ids = if ($Only) { @($Only) } else { @($avail | Where-Object { $_ -match '^opencode/.+-free$' }) }
+  if (-not $ids.Count) { throw 'No free OpenCode models on this account to test.' }
+  "Testing $($ids.Count) model(s), up to $TestTimeoutSec s each, 4 at a time..."
+  $prompt = 'Reply with exactly one word: PONG'
+  $todo = New-Object System.Collections.Queue; $ids | ForEach-Object { $todo.Enqueue($_) }
+  $running = @(); $results = @()
+  while ($todo.Count -or $running.Count) {
+    while ($todo.Count -and $running.Count -lt 4) {
+      $m = $todo.Dequeue(); $out = [IO.Path]::GetTempFileName()
+      # through cmd, without handle inheritance (see Invoke-OcCapture): a server OpenCode starts can't hold anything open
+      $p = if ($script:OnWindows) {
+        Start-Process $env:ComSpec -ArgumentList ('/d /s /c ""' + $oc + '" run -m ' + $m + ' "' + $prompt + '" >"' + $out + '" 2>&1"') -WindowStyle Hidden -PassThru
+      } else { Start-Process $oc -ArgumentList @('run', '-m', $m, $prompt) -RedirectStandardOutput $out -PassThru }
+      $running += [pscustomobject]@{ Model = $m; P = $p; Out = $out; Sw = [Diagnostics.Stopwatch]::StartNew() }
+    }
+    Start-Sleep -Milliseconds 250
+    foreach ($r in @($running)) {
+      $done = $r.P.HasExited; $late = $r.Sw.Elapsed.TotalSeconds -ge $TestTimeoutSec
+      if (-not ($done -or $late)) { continue }
+      $r.Sw.Stop()
+      if (-not $done) { try { & taskkill /PID $r.P.Id /T /F 2>&1 | Out-Null } catch { } }
+      $text = (Get-Content $r.Out -Raw -ErrorAction SilentlyContinue) -replace '\x1b\[[0-9;]*[A-Za-z]', ''
+      Remove-Item $r.Out -Force -ErrorAction SilentlyContinue
+      $ok = $done -and $text -match 'PONG'
+      $why = if (-not $done) { "no answer in $TestTimeoutSec s" } elseif ($ok) { '' } else {
+        $l = @("$text" -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^>' }) | Select-Object -Last 1
+        if ($l) { if ($l.Length -gt 120) { $l.Substring(0, 120) + '...' } else { $l } } else { 'empty answer' } }
+      $results += [pscustomobject]@{ Model = $r.Model; Ok = $ok; Sec = [math]::Round($r.Sw.Elapsed.TotalSeconds, 1); Why = $why }
+      $running = @($running | Where-Object { $_ -ne $r })
+    }
+  }
+  $good = @($results | Where-Object Ok | Sort-Object Sec); $bad = @($results | Where-Object { -not $_.Ok })
+  ''
+  "Working ($($good.Count) of $($results.Count)), fastest first:"
+  $good | ForEach-Object { '  {0,-40} {1,5}s' -f $_.Model, $_.Sec }
+  if ($bad.Count) { "Not working ($($bad.Count)):"; $bad | ForEach-Object { '  {0,-40} {1}' -f $_.Model, $_.Why } }
+  ''
+  'One short prompt measures speed and availability, not coding quality.'
+  if ($Save -and $good.Count) { $changes = [ordered]@{ oc_free_models = @($good | ForEach-Object Model) } }
+  elseif ($good.Count) { 'Run with -Save to make this the order dispatch falls back through (oc_free_models).' }
+  if (-not $Save) { return }
+}
+
 # ---------------- switch ----------------
-$changes = [ordered]@{}   # key -> value ($null = remove: inherit the plugin default)
+if (-not $changes) { $changes = [ordered]@{} }   # key -> value ($null = remove: inherit the plugin default)
 function Assert-Usable([string]$id, [string]$what) {
   if (-not $avail.Count) { Write-Warning "can't read 'opencode models' (offline?): setting $what to '$id' unchecked"; return }
   if ($avail -notcontains $id) {
