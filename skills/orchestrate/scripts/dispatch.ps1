@@ -379,7 +379,8 @@ if ($Agent -eq 'agy') {
 else {
   # ---------------- CLI agents (OpenCode or any configured CLI) ----------------
   if ($Agent -eq 'oc') {
-    # --standalone: private server that dies with the worker, so cancel really stops it
+    # --standalone: private server that dies with the worker, so cancel really stops it. Not every OpenCode
+    # build has it (1.19.6 rejects it), so it is dropped below when 'opencode run --help' does not list it.
     $def = [pscustomobject]@{ exe = $cfg.oc_exe; args = @('run', '--standalone', '--auto', '--format', 'json')
       readonly_args = @('run', '--standalone', '--auto', '--format', 'json', '--agent', 'plan'); model_flag = '-m'; prompt_flag = $null
       model = $cfg.oc_model; model_cheap = $cfg.oc_model_cheap; fallback = $cfg.oc_fallback }
@@ -393,6 +394,15 @@ else {
   if (-not ($exe -and (Test-Path $exe))) {
     $exe = Find-Exe $alt
     if (-not $exe) { throw "'$Agent' CLI not found (tried $($alt -join ', ')). Install it or set its exe in ~/.claude/orchestrate.config.json." }
+  }
+  if ($Agent -eq 'oc') {
+    # Keep --standalone only if this OpenCode build lists it; otherwise the worker exits at once with the help text.
+    $runHelp = (& $exe run --help 2>&1 | Out-String)
+    if ($runHelp -notmatch '--standalone') {
+      Write-Warning "OpenCode at '$exe' does not support --standalone; starting it without that flag (cancel.ps1 may not stop its private server)."
+      $def.args = @($def.args | Where-Object { $_ -ne '--standalone' })
+      $def.readonly_args = @($def.readonly_args | Where-Object { $_ -ne '--standalone' })
+    }
   }
   if (-not $Model) { $Model = $def.model } elseif ($Model -eq 'cheap') { $Model = if ($def.model_cheap) { $def.model_cheap } else { $def.model } }
   $models = @($Model)
