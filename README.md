@@ -29,7 +29,7 @@ reviews) goes to worker agents you already pay for:
 
 No server, no SDK, no framework. A Claude Code plugin, a few PowerShell scripts and plain Markdown files.
 
-**Jump to:** [Install](#install) · [Commands (11 slash commands)](#commands) · [Scripts](#scripts) · [Choose your models](#choose-your-models) · [Features](#features) · [Known limitations](#known-limitations)
+**Jump to:** [Install](#install) · [Commands (12 slash commands)](#commands) · [Scripts](#scripts) · [Choose your models](#choose-your-models) · [Features](#features) · [Known limitations](#known-limitations)
 
 ## See it run
 
@@ -125,7 +125,7 @@ Then ask for it in plain words:
 
 ## Commands
 
-**11 slash commands**, all starting with `/orchestrate:`. Type `/orchestrate` in Claude Code to see them in the menu.
+**12 slash commands**, all starting with `/orchestrate:`. Type `/orchestrate` in Claude Code to see them in the menu.
 You rarely need them for the work itself: just ask Claude to *orchestrate* something and the skill dispatches,
 waits, checks and merges for you. The commands are for setting up, running a swarm, watching and cleaning up.
 
@@ -140,7 +140,9 @@ waits, checks and merges for you. The commands are for setting up, running a swa
 | `/orchestrate:status` | Table of every task in this project: state, idle time, check and scope result. | `/orchestrate:status` |
 | `/orchestrate:dashboard` | HTML dashboard for this project: tasks, checks, per-agent stats, events, messages. | `/orchestrate:dashboard` |
 | `/orchestrate:sessions` | One page with every worker session in **every** project, running and past. | `/orchestrate:sessions` |
-| `/orchestrate:report` | Time, outcome, checks and worker tokens per task. | `/orchestrate:report` |
+| `/orchestrate:usage [hours]` | Where the OpenCode allowance went: worker usage per model and task, the share of a Go 5-hour window each used, and any usage limit hit (with its reset time). Estimates from OpenCode's prices. | `/orchestrate:usage` |
+| `/orchestrate:report` | Time, outcome, checks and worker tokens per task. | `/orchestrate:usage [hours]` | Where the OpenCode allowance went: worker usage per model and task, the share of a Go 5-hour window each used, and any usage limit hit (with its reset time). Estimates from OpenCode's prices. | `/orchestrate:usage` |
+| `/orchestrate:report` |
 | **Act on a task** | | |
 | `/orchestrate:cancel <task-id>` | Stop a worker (and everything it started) and release its files. | `/orchestrate:cancel 1208-api` |
 | `/orchestrate:integrate <task-id> [--no-merge\|--discard]` | Bring a worktree task home: merge it (only if its check passed), keep it, or discard it (asks first). | `/orchestrate:integrate 1208-api` |
@@ -172,6 +174,7 @@ pwsh -File <plugin>/skills/orchestrate/scripts/status.ps1 -Watch
 | `review.ps1` | Multi-agent review of a diff. | `review` |
 | `clean.ps1` | Archive finished tasks. | `clean` |
 | `doctor.ps1 [-Deep]` | Preflight check. | `doctor` |
+| `usage.ps1 [-Hours 5]` | OpenCode usage per model and task, share of the Go 5-hour window, limits hit. | `usage` |
 | `swarm.ps1 [-Id a,b,c] [-Plan] [-Worktree] [-PerModel n]` | Check and dispatch many briefs at once, each to its own worker and model. | `swarm` |
 | `models.ps1 [-Use free\|go] [-Model id] [-Cheap id] [-Fallback id] [-Agy tier] [-Test [-Save]]` | Show and switch worker models (writes your own config). | `models` |
 | `board.ps1` | Rewrite the task table in `.orch/board.md` (dispatch and wait do this for you). | |

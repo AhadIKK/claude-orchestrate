@@ -141,6 +141,7 @@ function Get-BriefLintProblems([string]$bodyText, [bool]$isReadOnly) {
   }
 
   $dw = Get-BodyField $lines 'Done[- ]when'
+  if ($isReadOnly -and $dw -and $dw -match '`[^`]+`') { $problems.Add('read-only task has a Done-when check: a read-only worker cannot create files, so the check must not need any (its findings come back in the result)') }
   if (-not $isReadOnly -and -not $dw) {
     $problems.Add('Done-when: line missing')
   }
@@ -634,4 +635,220 @@ function Get-ChangedFiles([string]$dir, [datetime]$since, $cfg, [switch]$AllGitC
 
 function Test-GitRepo([string]$dir) {
   $null = git -C $dir rev-parse --is-inside-work-tree 2>$null; $LASTEXITCODE -eq 0
+}
+
+# ---------------- OpenCode Go allowance ----------------
+# Go models share one allowance. Each request counts its list price against a per-model monthly limit
+# (https://opencode.ai/inference/go/v1/models: cost.text.* per 1M tokens, go.monthly_usage.<plan> in $).
+# The 5-hour window is 20% of the monthly allowance (https://opencode.ai/docs/console/go/).
+# The catalog is cached for a day next to the project registry, so the ranking follows OpenCode's changes.
+function Get-GoCatalog([switch]$Refresh) {
+  $file = Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'go-models.json'
+  $fresh = (Test-Path $file) -and ((Get-Date) - (Get-Item $file).LastWriteTime).TotalHours -lt 24
+  if ($Refresh -or -not $fresh) {
+    if (-not $env:ORCH_GO_CATALOG_OFFLINE) {
+      try {
+        $url = if ($env:ORCH_GO_CATALOG_URL) { $env:ORCH_GO_CATALOG_URL } else { 'https://opencode.ai/inference/go/v1/models' }
+        $r = Invoke-RestMethod $url -TimeoutSec 20
+        if (@($r.data).Count) {
+          $dir = Split-Path $file -Parent; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+          ($r | ConvertTo-Json -Depth 20 -Compress) | Set-Content $file -Encoding utf8
+        }
+      } catch { }
+    }
+  }
+  if (Test-Path $file) { try { return @((Get-Content $file -Raw | ConvertFrom-Json).data) } catch { } }
+  @()
+}
+
+# Multiplier in force now (e.g. 2x at peak UTC hours), from the catalog's cost.multipliers.
+function Get-GoMultiplier($m, [datetime]$utc = [datetime]::UtcNow) {
+  $f = 1.0
+  foreach ($x in @($m.cost.multipliers | Where-Object { $_ })) {
+    $w = $x.when; $ok = $true
+    if ($w.utc_days -and $w.utc_days.in) { $ok = @($w.utc_days.in) -contains $utc.DayOfWeek.ToString().Substring(0, 3).ToLower() }
+    if ($ok -and $w.any) {
+      $hm = $utc.ToString('HH:mm'); $any = $false
+      foreach ($g in @($w.any)) {
+        $all = $true
+        foreach ($c in @($g.all)) { $h = $c.utc_hours; if ($h.gte -and $hm -lt $h.gte) { $all = $false }; if ($h.lt -and $hm -ge $h.lt) { $all = $false } }
+        if ($all) { $any = $true }
+      }
+      $ok = $any
+    }
+    if ($ok -and $x.factor) { $f *= [double]$x.factor }
+  }
+  $f
+}
+
+# Dollars of allowance a request costs: tokens x list price (per 1M) x multiplier now.
+function Get-GoCost($m, [double]$in, [double]$cacheRead, [double]$out) {
+  $c = $m.cost.text
+  (($in * [double]$c.input.price) + ($cacheRead * [double]$c.input.cache.read) + ($out * [double]$c.output.price)) / 1e6 * (Get-GoMultiplier $m)
+}
+
+# Go chat models with: share of the 5-hour window one typical agent step uses (4k in, 80k cache read,
+# 2.5k out incl. reasoning: the median of orchestrate's own runs), and steps per 5-hour window. Cheapest first.
+function Get-GoRanking([string]$plan = 'go') {
+  @(foreach ($m in @(Get-GoCatalog | Where-Object { $_.type -eq 'chat' })) {
+    $lim = [double]$m.go.monthly_usage.$plan
+    $step = Get-GoCost $m 4000 80000 2500
+    $free = ($step -eq 0)
+    $win = if ($lim -gt 0) { 0.2 * $lim } else { 0 }
+    [pscustomobject]@{ Id = "opencode-go/$($m.id)"; Name = $m.name; Free = $free; Limit = $lim; StepCost = $step
+      StepsPer5h = $(if ($free) { [double]::PositiveInfinity } elseif ($win -gt 0) { [math]::Floor($win / $step) } else { 0 })
+      Multiplier = (Get-GoMultiplier $m) }
+  }) | Sort-Object @{ e = { -$_.StepsPer5h } }
+}
+
+# ---------------- provider usage limits seen by workers ----------------
+# limits.json next to the project registry: { "<key>": "<reset time, ISO>" }. Key "opencode-go" covers every Go
+# model (one shared allowance); a free model's own limit is keyed by its id.
+function Get-LimitsFile { Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'limits.json' }
+function Get-ActiveLimits {
+  $f = Get-LimitsFile; $r = @{}
+  if (Test-Path $f) { try { $o = Get-Content $f -Raw | ConvertFrom-Json; foreach ($p in $o.PSObject.Properties) { $t = [datetime]::Parse($p.Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind); if ($t -gt (Get-Date)) { $r[$p.Name] = $t } } } catch { } }
+  $r
+}
+function Set-OrchLimit([string]$key, [datetime]$until) {
+  $f = Get-LimitsFile; $o = [ordered]@{}
+  foreach ($k in (Get-ActiveLimits).GetEnumerator()) { $o[$k.Key] = $k.Value.ToString('o') }
+  $o[$key] = $until.ToString('o')
+  $dir = Split-Path $f -Parent; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+  ([pscustomobject]$o | ConvertTo-Json) | Set-Content $f -Encoding utf8
+}
+function Get-LimitKey([string]$model) { if ($model -like 'opencode-go/*' -and $model -notmatch '-free$|contributor') { 'opencode-go' } else { $model } }
+# Reset time of the limit covering this model, or $null.
+function Get-ModelLimit([string]$model, $limits = $null) {
+  if (-not $model) { return $null }
+  if ($null -eq $limits) { $limits = Get-ActiveLimits }
+  $k = Get-LimitKey $model
+  if ($limits.ContainsKey($k)) { $limits[$k] } else { $null }
+}
+
+# Classify a worker attempt from its log text (OpenCode JSON events). Returns @{ Kind; Reason; Until }:
+#   quota  a usage/rate limit (Go 5-hour/weekly/monthly, free-model limit, HTTP 429); Until = when it resets
+#   error  another provider/model error: worth trying the next model
+#   stop   the model ended cleanly with text but wrote no result: another model won't fix the brief
+#   other  nothing recognisable (crash, other CLI): keep the old behaviour (next model)
+function Get-AttemptOutcome([string]$text) {
+  $r = @{ Kind = 'other'; Reason = ''; Until = $null }
+  if (-not $text) { return $r }
+  if ($text -match 'provider\.(go|free)-limit|UsageLimitError|"status":\s*429|"retryAfterMs"|usage limit reached') {
+    $r.Kind = 'quota'
+    $mm = [regex]::Match($text, '"message":"([^"]{1,240})'); if ($mm.Success) { $r.Reason = $mm.Groups[1].Value }
+    $sec = $null
+    $ms = [regex]::Match($text, '"retryAfterMs":\s*(\d+)'); if ($ms.Success) { $sec = [double]$ms.Groups[1].Value / 1000 }
+    if (-not $sec) { $ra = [regex]::Match($text, 'retry-after\\?":\s*\\?"?(\d+)'); if ($ra.Success) { $sec = [double]$ra.Groups[1].Value } }
+    if (-not $sec) { $hm = [regex]::Match($text, 'resets in (\d+)h\s*(\d+)m'); if ($hm.Success) { $sec = [double]$hm.Groups[1].Value * 3600 + [double]$hm.Groups[2].Value * 60 } }
+    if (-not $sec) { $sec = 3600 }
+    $r.Until = (Get-Date).AddSeconds($sec)
+    $r.IsGo = ($text -match 'provider\.go-limit|GoUsageLimitError|OpenCode Go')
+    return $r
+  }
+  if ($text -match '"type":"error"') {
+    $r.Kind = 'error'; $mm = [regex]::Match($text, '"message":"([^"]{1,240})'); if ($mm.Success) { $r.Reason = $mm.Groups[1].Value }
+    return $r
+  }
+  $lines = @($text -split "`r?`n" | Where-Object { $_ -match '^\s*\{' })
+  if ($lines.Count) {
+    $last = $lines | Where-Object { $_ -match '"type":"step_finish"' } | Select-Object -Last 1
+    if ($last -and $last -match '"reason":"stop"') {
+      $r.Kind = 'stop'
+      $tx = $lines | Where-Object { $_ -match '"type":"text"' } | Select-Object -Last 1
+      if ($tx) { try { $r.Reason = (($tx | ConvertFrom-Json).part.text -replace '\s+', ' ').Trim() } catch { } }
+      if ($r.Reason.Length -gt 400) { $r.Reason = $r.Reason.Substring(0, 400) + '...' }
+    }
+  }
+  $r
+}
+
+function Test-GoPaid([string]$model) { $model -like 'opencode-go/*' -and $model -notmatch '-free$|contributor' }
+function Test-FreeModel([string]$model) { $model -match '^opencode/.+-free$' -or ($model -like 'opencode-go/*' -and -not (Test-GoPaid $model)) }
+
+# Order and trim the OpenCode model chain [main, fallbacks...] before a worker starts. Returns @{ Models; Warnings }.
+#  - models whose allowance is used up (limits.json) are skipped; if that leaves none, a free model is used
+#  - a task on a free model never falls back to a paid one
+#  - a Go fallback that costs more than 3x the main model per step (catalog prices) is dropped: a fallback
+#    runs when the main model fails, and an expensive one can use a whole 5-hour window in minutes
+#  - a Go main model gets a free model as the last resort, so hitting the Go limit mid-task doesn't end it
+function Select-OcChain([string[]]$models, $cfg, [string[]]$available = @()) {
+  $w = New-Object System.Collections.Generic.List[string]
+  $models = @($models | Where-Object { $_ } | Select-Object -Unique)
+  $limits = Get-ActiveLimits
+  $usable = { param($m) (-not $available.Count -or $available -contains $m) -and -not (Get-ModelLimit $m $limits) }
+  $freePool = @(@($cfg.oc_free_models) + @($available | Where-Object { $_ -match '^opencode/.+-free$' }) | Where-Object { $_ } | Select-Object -Unique)
+  $keep = @($models | Where-Object { & $usable $_ })
+  foreach ($m in $models) { $u = Get-ModelLimit $m $limits; if ($u) { $w.Add("OpenCode usage limit for '$m' is used up until $($u.ToString('HH:mm')); not using it.") } }
+  if (-not $keep.Count) {
+    $pool = if (@($models | Where-Object { Test-GoPaid $_ }).Count -and $cfg.oc_go_last_resort) { @($cfg.oc_go_last_resort) + $freePool } else { $freePool }   # a Go task prefers the configured free last resort
+    $pick = $pool | Where-Object { & $usable $_ } | Select-Object -First 1
+    if (-not $pick) { return @{ Models = @(); Warnings = @($w) } }
+    $w.Add("Using the free model '$pick' instead."); $keep = @($pick)
+  }
+  $main = $keep[0]
+  if (Test-FreeModel $main) {
+    $paid = @($keep | Select-Object -Skip 1 | Where-Object { -not (Test-FreeModel $_) })
+    if ($paid.Count) { $w.Add("Task is on the free model '$main': not falling back to paid $($paid -join ', ').") }
+    $keep = @($keep | Where-Object { Test-FreeModel $_ })
+    if ($keep.Count -lt 2) { $nx = $freePool | Where-Object { $_ -ne $main -and (& $usable $_) } | Select-Object -First 1; if ($nx) { $keep += $nx } }
+  } elseif (Test-GoPaid $main) {
+    $rank = @{}; foreach ($r in @(Get-GoRanking ($(if ($cfg.oc_go_plan) { $cfg.oc_go_plan } else { 'go' })))) { $rank[$r.Id] = $r }
+    if ($rank.ContainsKey($main)) {
+      $best = $rank.Values | Where-Object { -not $_.Free -and $_.StepsPer5h -gt 0 -and (-not $available.Count -or $available -contains $_.Id) } | Sort-Object { -$_.StepsPer5h } | Select-Object -First 1
+      if ($best -and $best.Id -ne $main -and $rank[$main].StepCost -gt 3 * $best.StepCost) {
+        $w.Add("'$main' uses about $([math]::Round($rank[$main].StepCost / $best.StepCost))x the Go allowance per step of '$($best.Id)' (a 5-hour window holds ~$($rank[$main].StepsPer5h) of its steps).")
+      }
+      foreach ($f in @($keep | Select-Object -Skip 1)) {
+        if ($rank.ContainsKey($f) -and $rank[$f].StepCost -gt 3 * $rank[$main].StepCost) {
+          $w.Add("Not using '$f' as fallback: it uses about $([math]::Round($rank[$f].StepCost / $rank[$main].StepCost))x the Go allowance per step of '$main'.")
+          $keep = @($keep | Where-Object { $_ -ne $f })
+        }
+      }
+    }
+    if (-not @($keep | Where-Object { Test-FreeModel $_ }).Count) {
+      $lr = @(@($cfg.oc_go_last_resort) + $freePool | Where-Object { $_ } | Where-Object { & $usable $_ }) | Select-Object -First 1
+      if ($lr) { $keep += $lr }
+    }
+  }
+  @{ Models = @($keep | Select-Object -Unique); Warnings = @($w) }
+}
+
+# OpenCode worker usage in the last $Hours across every registered project, per model, from the worker logs
+# (each step_finish has a timestamp and tokens; "retrying on <model>" lines mark model switches).
+function Get-OcWorkerUsage([double]$Hours = 5) {
+  $cut = [DateTimeOffset]::UtcNow.AddHours(-$Hours).ToUnixTimeMilliseconds()
+  $since = (Get-Date).AddHours(-$Hours)
+  $by = @{}
+  $roots = if (Test-Path (Get-ProjectsFile)) { @(Get-Content (Get-ProjectsFile) | Where-Object { $_ -and (Test-Path (Join-Path $_ '.orch/logs')) }) } else { @() }
+  foreach ($root in $roots) {
+    foreach ($jf in @(Get-ChildItem (Join-Path $root '.orch/logs') -Filter '*.job.json' -ErrorAction SilentlyContinue)) {
+      $log = $jf.FullName -replace '\.job\.json$', '.log'
+      if (-not (Test-Path $log) -or (Get-Item $log).LastWriteTime -lt $since) { continue }
+      try { $job = Get-Content $jf.FullName -Raw | ConvertFrom-Json } catch { continue }
+      $cur = @($job.models)[0]; if (-not $cur) { continue }
+      foreach ($line in [IO.File]::ReadLines($log)) {
+        if ($line -match '^=== no result from previous model; retrying on (\S+) ===') { $cur = $Matches[1]; continue }
+        if ($line -notmatch '"step_finish"') { continue }
+        $ts = [regex]::Match($line, '"timestamp":(\d+)'); if (-not $ts.Success -or [int64]$ts.Groups[1].Value -lt $cut) { continue }
+        try { $p = ($line | ConvertFrom-Json).part } catch { continue }
+        if (-not $by.ContainsKey($cur)) { $by[$cur] = [pscustomobject]@{ Model = $cur; Steps = 0; In = 0.0; Cache = 0.0; Out = 0.0; Tasks = @{} } }
+        $u = $by[$cur]; $u.Steps++; $u.In += [double]$p.tokens.input; $u.Cache += [double]$p.tokens.cache.read
+        $u.Out += [double]$p.tokens.output + [double]$p.tokens.reasoning; $u.Tasks["$(Split-Path $root -Leaf)/$($job.id)"] = 1
+      }
+    }
+  }
+  @($by.Values)
+}
+
+# Share of a Go 5-hour window used by these usage rows (catalog prices / per-model limits). $null when unknown.
+function Get-GoWindowShare($rows, [string]$plan = 'go') {
+  $cat = @{}; foreach ($m in @(Get-GoCatalog)) { $cat["opencode-go/$($m.id)"] = $m }
+  $share = 0.0; $known = $false
+  foreach ($r in @($rows | Where-Object { Test-GoPaid $_.Model })) {
+    $m = $cat[$r.Model]; if (-not $m) { continue }
+    $lim = [double]$m.go.monthly_usage.$plan; if ($lim -le 0) { continue }
+    $share += (Get-GoCost $m $r.In $r.Cache $r.Out) / (0.2 * $lim); $known = $true
+  }
+  if ($known) { $share } else { $null }
 }

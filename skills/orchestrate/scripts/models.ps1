@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $userFile = if ($env:ORCH_USER_CONFIG) { $env:ORCH_USER_CONFIG } else { Join-Path $HOME '.claude/orchestrate.config.json' }
 $defaults = Get-Content "$script:SkillDir/config.json" -Raw | ConvertFrom-Json
 
-if ($Refresh) { Remove-Item (Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'opencode-models.txt') -ErrorAction SilentlyContinue }
+if ($Refresh) { Remove-Item (Join-Path (Split-Path (Get-ProjectsFile) -Parent) 'opencode-models.txt') -ErrorAction SilentlyContinue; $null = Get-GoCatalog -Refresh }
 $cfg = Get-OrchConfig
 $oc = X $cfg.oc_exe
 if (-not ($oc -and (Test-Path $oc))) { $oc = Find-Exe @('opencode-cli', 'opencode') }
@@ -144,7 +144,22 @@ else {
   "  Free (no plan needed): $($free.Count)"
   $free | ForEach-Object { "    $_" }
   if ($zen.Count) { "  OpenCode Zen, not marked free (may be billed per use): $($zen.Count)"; $zen | ForEach-Object { "    $_" } }
-  if ($go.Count) { "  Go plan (paid): $($go.Count)"; $go | ForEach-Object { "    $_" } } else { '  Go plan (paid): none on this account' }
+  if ($go.Count) {
+    "  Go plan (paid): $($go.Count), cheapest first (all Go models share one allowance; OpenCode's prices, refreshed daily):"
+    $plan = if ($cfg.oc_go_plan) { $cfg.oc_go_plan } else { 'go' }
+    $rk = @(Get-GoRanking $plan | Where-Object { $go -contains $_.Id })
+    $mine = @($cfg.oc_model, $cfg.oc_model_cheap) + @($cfg.oc_fallback)
+    if ($rk.Count) {
+      '    {0,-38} {1,14}  {2}' -f 'model', 'steps per 5 h', ''
+      foreach ($r in $rk) {
+        $n = if ($r.Free) { 'free' } else { '~{0:N0}' -f $r.StepsPer5h }
+        $tag = @(); if ($mine -contains $r.Id) { $tag += 'in use' }; if ($r.Multiplier -gt 1) { $tag += "$($r.Multiplier)x right now (peak hours)" }
+        '    {0,-38} {1,14}  {2}' -f $r.Id, $n, ($tag -join ', ')
+      }
+      $rest = @($go | Where-Object { @($rk.Id) -notcontains $_ }); $rest | ForEach-Object { "    $_" }
+      '    (a step = one model call of a typical worker; a 5-hour window is 20% of the monthly allowance)'
+    } else { $go | ForEach-Object { "    $_" } }
+  } else { '  Go plan (paid): none on this account' }
   if ($other.Count) { "  Other providers you signed in to: $($other.Count)"; $other | ForEach-Object { "    $_" } }
 }
 ''

@@ -22,6 +22,11 @@
   `opencode-go/*` models need a paid plan the user may not have. Dispatch skips OpenCode models the account can't use
   and falls back to a free one; if it prints that warning, tell the user rather than retrying with another id.
 - Antigravity accepts `flash_lite`, `flash`, `pro` or a catalog id; unknown ids fall back to the tier.
+- **OpenCode Go allowance.** Every paid Go model draws on one allowance, at very different rates: `models.ps1` lists them
+  cheapest first (steps per 5-hour window, from OpenCode's prices). Dispatch drops a Go fallback that costs over 3x the
+  main model, never falls back from free to paid, skips Go after a usage-limit error until it resets, and adds a free
+  last resort. A worker that stops cleanly without a result is not retried on another model: fix the brief.
+  Read-only tasks can't create files, so their Done-when check must not need one. `usage.ps1` shows where it went.
 
 ## Swarms (several workers, several models)
 - Give each brief an `Agent:` line (and `Model:` only per the rule above), then `swarm.ps1 -Plan`: it checks the whole batch

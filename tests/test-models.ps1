@@ -53,12 +53,12 @@ try {
   Assert-Contains $out 'opencode/deepseek-v4.1-flash-free' 'now shows the free default'
 
   Write-Host '-- Go account'
-  Set-FakeOc @('opencode/hy4-flash-free', 'opencode-go/deepseek-v4.1-flash', 'opencode-go/qwen3.8-flash', 'opencode-go/glm-5.4')
+  Set-FakeOc @('opencode/hy4-flash-free', 'opencode-go/deepseek-v4.1-flash', 'opencode-go/hy4-flash', 'opencode-go/glm-5.4')
   $out = Invoke-Orch models.ps1 -Use go
   Assert-Contains $out 'SET oc_model = opencode-go/deepseek-v4.1-flash' '-Use go sets the Go model'
-  Assert-Contains $out 'SET oc_fallback = opencode-go/glm-5.4' '-Use go sets the Go fallback'
+  Assert-Contains $out 'SET oc_fallback = opencode-go/hy4-flash' '-Use go sets the cheapest Go model as fallback'
   $c = Read-Cfg
-  Assert-True ($c.oc_model_cheap -eq 'opencode-go/qwen3.8-flash') 'Go cheap model written'
+  Assert-True ($c.oc_model_cheap -eq 'opencode-go/hy4-flash') 'Go cheap model written'
   Assert-Contains $out 'Go plan (paid): 3' 'lists the Go models'
 
   Write-Host '-- -Test'

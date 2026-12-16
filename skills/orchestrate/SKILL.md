@@ -24,6 +24,7 @@ Scripts: `<S>` = `${CLAUDE_SKILL_DIR}/scripts`. Run with PowerShell from the pro
 | `integrate.ps1 -Id <id> [-NoMerge\|-Discard]` | commit + merge a `-Worktree` task back |
 | `report.ps1 [-Out f.md]` | per-task time, outcome, check, worker tokens/cost |
 | `route.ps1 -Brief <id>` | recommend agent + model from past pass rates for this kind of task |
+| `usage.ps1 [-Hours 5]` | OpenCode use per model and task, share of the Go 5-hour window, limits hit (estimates) |
 | `swarm.ps1 [-Id a,b,c] [-Plan] [-Worktree]` | several briefs at once, each on its brief's `Agent:`/`Model:`; checks the whole batch first (scopes, agents, models, deps), spreads free OpenCode models |
 | `models.ps1 [-Use free\|go] [-Model id]` | show worker models and what the account can use; switch only when the user asks |
 | `dashboard.ps1 [-Open] [-Watch]` | live HTML dashboard (`.orch/dashboard.html`) for runs with many workers |

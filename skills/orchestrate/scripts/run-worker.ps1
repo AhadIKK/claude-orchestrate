@@ -90,13 +90,30 @@ if ($sandboxed) {
   "=== sandbox: $engine $shown $exe ... ===" | Add-Content $j.log -Encoding utf8
 }
 
-$i = 0
+# Each attempt's log text is classified (Get-AttemptOutcome):
+#   quota -> remember the limit (limits.json) and skip every later model on the same allowance (all Go models share one)
+#   stop  -> the model ended cleanly without a result: another model would only spend more; write a blocked result
+#   error/other -> next model
+# Models whose allowance is known to be used up are skipped before they start.
+function Save-BlockedResult([string]$summary, [string]$notes) {
+  if (Test-Path $j.result) { return }
+  Set-Content $j.result "STATUS: blocked`nSUMMARY: $summary`nFILES: none`nNOTES: $notes`n" -Encoding utf8
+  "`n=== $summary ===" | Add-Content $j.log -Encoding utf8
+}
+$i = 0; $lastQuota = $null
 foreach ($model in @($j.models)) {
+  $until = Get-ModelLimit $model
+  if ($until) {
+    "`n=== skipping $model`: its usage limit resets at $($until.ToString('HH:mm')) ===" | Add-Content $j.log -Encoding utf8
+    Write-Event $j.orch @{ ev = 'model_skipped'; id = $j.id; model = $model; until = $until.ToString('o') }
+    $i++; continue
+  }
   $a = @(@($j.args) | ForEach-Object { if ($sandboxed) { ConvertTo-ContainerPath ([string]$_) } else { $_ } })
   if ($model -and $j.model_flag) { $a += $j.model_flag; $a += $model }
   if ($j.prompt_flag) { $a += $j.prompt_flag }
   $a += $prompt
   if ($i -gt 0) { "`n=== no result from previous model; retrying on $model ===" | Add-Content $j.log -Encoding utf8 }
+  $start = if (Test-Path $j.log) { (Get-Item $j.log).Length } else { 0 }
   if ($sandboxed) { & $engineExe @pre $exe @a *>> $j.log }
   else { & $exe @a *>> $j.log }
   $code = $LASTEXITCODE
@@ -108,5 +125,22 @@ foreach ($model in @($j.models)) {
   if (-not (Test-Path $j.result)) { Save-ResultFromLog }
   Write-Event $j.orch @{ ev = 'worker_exit'; id = $j.id; model = $model; exit = $code; result = (Test-Path $j.result) }
   if (Test-Path $j.result) { break }
+  $seg = ''
+  try { $fs = [IO.File]::Open($j.log, 'Open', 'Read', 'ReadWrite'); [void]$fs.Seek($start, 'Begin'); $seg = (New-Object IO.StreamReader($fs)).ReadToEnd(); $fs.Close() } catch { }
+  $o = Get-AttemptOutcome ($seg -replace "`0", '')
+  if ($o.Kind -eq 'quota') {
+    $key = if ($o.IsGo) { 'opencode-go' } else { Get-LimitKey $model }
+    Set-OrchLimit $key $o.Until
+    Write-Event $j.orch @{ ev = 'usage_limit'; id = $j.id; model = $model; key = $key; until = $o.Until.ToString('o') }
+    $lastQuota = $o; $lastQuota.Model = $model
+  } elseif ($o.Kind -eq 'stop') {
+    Save-BlockedResult "$model stopped without a result (no other model tried: it would spend more on the same brief)" $o.Reason
+    break
+  }
   $i++
+}
+if (-not (Test-Path $j.result) -and $lastQuota) {
+  Save-BlockedResult "usage limit reached on $($lastQuota.Model); resets at $($lastQuota.Until.ToString('HH:mm'))" ("$($lastQuota.Reason) Use a free model (/orchestrate:models free) or wait for the reset.")
+} elseif (-not (Test-Path $j.result) -and @($j.models | Where-Object { Get-ModelLimit $_ }).Count -eq @($j.models).Count) {
+  Save-BlockedResult 'every model for this task is at its usage limit' 'Use a free model (/orchestrate:models free) or wait for the reset.'
 }

@@ -73,7 +73,7 @@ try {
   Assert-Contains $out "Using the free model 'opencode/deepseek-v4.1-flash-free'" 'says which free model it uses'
   Assert-Contains $out 'DISPATCHED oc g1 opencode/deepseek-v4.1-flash-free' 'worker starts on the free model'
   $job = Get-Content (Join-Path $repo '.orch/logs/g1.job.json') -Raw | ConvertFrom-Json
-  Assert-True ((@($job.models) -join ',') -eq 'opencode/deepseek-v4.1-flash-free') "worker gets only the free model (got $(@($job.models) -join ','))"
+  Assert-True (@($job.models | Where-Object { $_ -notmatch '^opencode/.+-free$' }).Count -eq 0 -and @($job.models)[0] -eq 'opencode/deepseek-v4.1-flash-free') "worker gets only free models, deepseek first (got $(@($job.models) -join ','))"
 
   New-Brief $repo 'g2' @('Goal: x', 'Scope: b.txt')
   $out = Invoke-Orch dispatch.ps1 -Agent oc -Id g2 -Root $repo -Model opencode/hy4-flash-free

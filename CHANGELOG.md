@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **A run could use a whole OpenCode Go 5-hour window in minutes.** When the main model ended without a result, the worker
+  switched to the fallback, and the Go preset's fallback was `glm-5.4`, which uses about 16x the Go allowance per step of
+  `deepseek-v4.1-flash` (a 5-hour window holds ~80 of its steps). Now:
+  - a model that stops cleanly without a result is not retried on another model; the task ends blocked with the model's reason
+  - a usage-limit error (Go 5-hour/weekly/monthly, free-model limit, HTTP 429) is recorded with its reset time; every Go model
+    is skipped until then (they share one allowance), the task ends blocked rather than dead (no retry), and new dispatches
+    move to a free model
+  - a Go fallback that costs more than 3x the main model per step is dropped, a free task never falls back to a paid model,
+    and a Go task gets a free last resort (`oc_go_last_resort`, `opencode/deepseek-v4.1-flash-free`)
+  - the Go preset (`/orchestrate:models go`) is deepseek, then `hy4-flash` (the cheapest Go model) for cheap and fallback
+- Read-only OpenCode workers (plan mode) refused briefs that asked for files; the contract now tells them to report in their
+  final message, and lint warns about a read-only brief with a Done-when check.
+
+### Added
+- **`/orchestrate:usage`** (`usage.ps1`): worker usage per model and task over the last hours, the share of a Go 5-hour window
+  each used, all OpenCode use today (`opencode stats`), and any active usage limit.
+- `/orchestrate:models` lists Go models cheapest first (steps per 5-hour window, peak-hour multipliers), from OpenCode's public
+  price list, refreshed daily, so the order follows OpenCode's changes. Dispatch prints the Go window share used so far.
 ## 0.2.16 (2026-12-16)
 
 ### Added

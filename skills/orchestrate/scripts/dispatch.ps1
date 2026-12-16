@@ -147,7 +147,7 @@ if ($Worktree) {
 }
 
 # ---- (re)write the worker contract onto the brief ----
-$rule = if ($ReadOnly) { 'This is a READ-ONLY task: you may read anything and run commands (tests, builds, linters), but do not create, edit or delete any file except your result file; put any scratch output in the scratch folder below. If you are not allowed to write files at all, print the result block below as your final message instead.' }
+$rule = if ($ReadOnly) { 'This is a READ-ONLY task: you may read anything and run commands (tests, builds, linters), but do not create, edit or delete any file except your result file; put any scratch output in the scratch folder below. If you are not allowed to write files at all (for example in a plan or read-only mode), do NOT stop or ask to be switched: do the reading and the commands, then print the result block below as your final message instead; it is saved for you. Never refuse because you cannot write a file.' }
         else { 'Edit ONLY the files listed under Scope above. If you must touch anything else, stop and report `STATUS: blocked`.' }
 $limit = if ($ReadOnly) { 'max 300 words; list findings under NOTES as `file:line | severity | issue | fix`' } else { 'max 150 words total' }
 # runtime isolation: a unique 10-port block and scratch folder per task (stable across retries).
@@ -346,7 +346,7 @@ else {
   }
   if (-not $Model) { $Model = $def.model } elseif ($Model -eq 'cheap') { $Model = if ($def.model_cheap) { $def.model_cheap } else { $def.model } }
   $models = @($Model)
-  if ($def.fallback -and $def.fallback -ne $Model) { $models += $def.fallback }
+  foreach ($fb in @($def.fallback | Where-Object { $_ })) { if ($fb -ne $Model) { $models += $fb } }   # one id or a list, tried in order
   if ($Agent -eq 'oc' -and @($models | Where-Object { $_ }).Count) {
     # Only run models this user's OpenCode can use: an opencode-go/* model needs the paid Go plan, and a free model
     # id can be retired. Unknown ids are dropped; if none is left, an available free model is used instead.
@@ -355,6 +355,19 @@ else {
     if ($chk.Substitute) { Write-Warning "Using the free model '$($chk.Substitute)' instead. Set oc_model in ~/.claude/orchestrate.config.json to choose." }
     elseif (-not $chk.Models.Count) { throw "None of the OpenCode models ($($models -join ', ')) is available and no free model was found. Run 'opencode models' and set oc_model in ~/.claude/orchestrate.config.json." }
     $models = @($chk.Models); $Model = $models[0]
+    # Allowance-aware order: skip used-up limits, never free -> paid, no expensive Go fallback, free last resort
+    $ch = Select-OcChain $models $cfg @(Get-OcModels $exe)
+    foreach ($wn in $ch.Warnings) { Write-Warning $wn }
+    if (-not $ch.Models.Count) { throw "Every OpenCode model for '$Id' is at its usage limit and no free model is available. Wait for the reset or run /orchestrate:models." }
+    $models = @($ch.Models); $Model = $models[0]
+    if (Test-GoPaid $Model) {
+      $sh = Get-GoWindowShare @(Get-OcWorkerUsage 5) $(if ($cfg.oc_go_plan) { $cfg.oc_go_plan } else { 'go' })
+      if ($null -ne $sh) {
+        $pct = [math]::Round(100 * $sh)
+        $msg = "Go allowance: workers used about $pct% of a 5-hour window in the last 5 hours (estimate from worker logs; exact figure: OpenCode console, Go page)."
+        if ($pct -ge 60) { Write-Warning $msg } else { $msg }
+      }
+    }
   }
   $args0 = if ($ReadOnly -and $def.readonly_args) { $def.readonly_args } else { $def.args }
   if ($ReadOnly -and -not $def.readonly_args) { Write-Warning "$Agent has no enforced read-only mode; relying on the contract." }
