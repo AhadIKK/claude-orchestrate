@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.16 (2026-12-16)
 
 ### Added
 - **Swarms: `/orchestrate:swarm`** (`swarm.ps1`): dispatch several briefs at once, each on its own worker and model. A brief's
