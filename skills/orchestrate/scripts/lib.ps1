@@ -114,6 +114,74 @@ function Get-BriefField([string]$brief, [string]$name) {
   if ($line) { ($line -replace "^\s*\**$name\**\s*:\s*\**", '').Trim() }
 }
 
+# A field from the brief body only (above the Worker contract dispatch appends), e.g. Agent:, Model:.
+function Get-BriefBodyField([string]$brief, [string]$name) {
+  if (-not (Test-Path $brief)) { return $null }
+  $body = ((Get-Content $brief -Raw) -split "`r?`n---`r?`n## Worker contract", 2)[0]
+  $line = @($body -split "`r?`n") | Where-Object { $_ -match "^\s*\**$name\**\s*:" } | Select-Object -First 1
+  if ($line) { (($line -replace "^\s*\**$name\**\s*:\s*\**", '') -replace '\*+\s*$', '').Trim().Trim('`', '"', "'").Trim() }
+}
+# "Model:" line: cheap | <model id>; empty, "default" or "auto" mean the agent's configured model.
+function Get-BriefModel([string]$brief) {
+  $m = Get-BriefBodyField $brief 'Model'
+  if ($m -and $m -notmatch '^(default|auto|none)$') { $m } else { '' }
+}
+function Get-KnownAgents($cfg) { @('oc', 'agy') + @($cfg.agents.PSObject.Properties.Name) }
+function Get-BodyField([string[]]$lines, [string]$name) {
+  $line = $lines | Where-Object { $_ -match "^\s*\**$name\**\s*:" } | Select-Object -First 1
+  if ($line) { ($line -replace "^\s*\**$name\**\s*:\s*\**", '').Trim() }
+}
+
+function Get-BriefLintProblems([string]$bodyText, [bool]$isReadOnly) {
+  $problems = New-Object System.Collections.Generic.List[string]
+  $lines = @($bodyText -split "`r?`n")
+
+  if (-not (Get-BodyField $lines 'Goal')) {
+    $problems.Add('no Goal: line')
+  }
+
+  $dw = Get-BodyField $lines 'Done[- ]when'
+  if (-not $isReadOnly -and -not $dw) {
+    $problems.Add('Done-when: line missing')
+  }
+  if ($dw) {
+    $spans = [regex]::Matches($dw, '`([^`]+)`')
+    if ($spans.Count -gt 1) {
+      $problems.Add("Done-when has $($spans.Count) backticked spans (expected at most 1)")
+    }
+    if ($spans.Count -ge 1) {
+      $cmd = $spans[0].Groups[1].Value
+      if ($cmd -match '&&|\|\|') {
+        $problems.Add('Done-when check command contains && or || (breaks Windows PowerShell 5.1)')
+      }
+    }
+  }
+
+  $nonEmpty = @($lines | Where-Object { $_.Trim() -ne '' }).Count
+  if ($nonEmpty -gt 25) {
+    $problems.Add("body has $nonEmpty non-empty lines (max 25)")
+  }
+
+  if (-not $isReadOnly) {
+    $rawScope = Get-BodyField $lines 'Scope'
+    if ($rawScope) {
+      foreach ($entry in ($rawScope -split '[,;]')) {
+        $rawItem = $entry.Trim().Trim('`', '"', "'")
+        if (-not $rawItem) { continue }
+        $norm = ($rawItem.Replace('\', '/') -replace '^\./', '').TrimEnd('/')
+        if ([IO.Path]::IsPathRooted($rawItem) -or $rawItem -match '^[a-zA-Z]:|^[/\\]|^~[/\\]' -or $norm -match '(^|/)\.\.(/|$)') {
+          $problems.Add("Scope path '$rawItem' is absolute or contains '..'")
+        }
+        if ($norm.ToLower() -match '(^|/)\.orch(/|$)') {
+          $problems.Add("Scope path '$rawItem' is inside .orch/")
+        }
+      }
+    }
+  }
+
+  return @($problems)
+}
+
 function Get-Scope([string]$brief) {
   $v = Get-BriefField $brief 'Scope'
   if (-not $v) { return @() }

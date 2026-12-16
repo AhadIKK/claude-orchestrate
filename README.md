@@ -29,7 +29,7 @@ reviews) goes to worker agents you already pay for:
 
 No server, no SDK, no framework. A Claude Code plugin, a few PowerShell scripts and plain Markdown files.
 
-**Jump to:** [Install](#install) · [Commands (10 slash commands)](#commands) · [Scripts](#scripts) · [Choose your models](#choose-your-models) · [Features](#features) · [Known limitations](#known-limitations)
+**Jump to:** [Install](#install) · [Commands (11 slash commands)](#commands) · [Scripts](#scripts) · [Choose your models](#choose-your-models) · [Features](#features) · [Known limitations](#known-limitations)
 
 ## See it run
 
@@ -125,15 +125,17 @@ Then ask for it in plain words:
 
 ## Commands
 
-**10 slash commands**, all starting with `/orchestrate:`. Type `/orchestrate` in Claude Code to see them in the menu.
+**11 slash commands**, all starting with `/orchestrate:`. Type `/orchestrate` in Claude Code to see them in the menu.
 You rarely need them for the work itself: just ask Claude to *orchestrate* something and the skill dispatches,
-waits, checks and merges for you. The commands are for setting up, watching and cleaning up.
+waits, checks and merges for you. The commands are for setting up, running a swarm, watching and cleaning up.
 
 | Command | What it does | Example |
 |---|---|---|
 | **Set up** | | |
 | `/orchestrate:doctor` | Preflight check: worker CLIs installed and signed in, model ids valid, git state, sandbox engine. `-Deep` also test-calls Antigravity. | `/orchestrate:doctor` |
 | `/orchestrate:models [free\|go\|test\|<id>]` | Show which model each worker uses and the OpenCode models your account can use (free / Go); switch between free and Go, or pick any model. `test` sends each free model a short prompt and lists which answer, fastest first. | `/orchestrate:models test` |
+| **Run** | | |
+| `/orchestrate:swarm [ids\|plan]` | Several tasks at once, each on the worker and model its brief names (`Agent:`, `Model:`). Checks the whole batch first (overlapping files, unknown workers, models your account can't use) and spreads free OpenCode models so one doesn't hit its rate limit. | `/orchestrate:swarm plan` |
 | **Watch** | | |
 | `/orchestrate:status` | Table of every task in this project: state, idle time, check and scope result. | `/orchestrate:status` |
 | `/orchestrate:dashboard` | HTML dashboard for this project: tasks, checks, per-agent stats, events, messages. | `/orchestrate:dashboard` |
@@ -170,6 +172,7 @@ pwsh -File <plugin>/skills/orchestrate/scripts/status.ps1 -Watch
 | `review.ps1` | Multi-agent review of a diff. | `review` |
 | `clean.ps1` | Archive finished tasks. | `clean` |
 | `doctor.ps1 [-Deep]` | Preflight check. | `doctor` |
+| `swarm.ps1 [-Id a,b,c] [-Plan] [-Worktree] [-PerModel n]` | Check and dispatch many briefs at once, each to its own worker and model. | `swarm` |
 | `models.ps1 [-Use free\|go] [-Model id] [-Cheap id] [-Fallback id] [-Agy tier] [-Test [-Save]]` | Show and switch worker models (writes your own config). | `models` |
 | `board.ps1` | Rewrite the task table in `.orch/board.md` (dispatch and wait do this for you). | |
 

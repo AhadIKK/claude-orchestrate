@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Swarms: `/orchestrate:swarm`** (`swarm.ps1`): dispatch several briefs at once, each on its own worker and model. A brief's
+  new `Agent:` and `Model:` lines say who does it and on which model (no line: `route.ps1`'s pick, else by `Kind:`).
+  The whole batch is checked before anything starts: overlapping scopes (allowed when one task Depends-on the other),
+  unknown workers, OpenCode models the account can't use, missing or circular Depends-on. `-Plan` prints the plan only.
+- OpenCode tasks on free models without a `Model:` line are spread over `oc_free_models` (at most `swarm_per_model`,
+  default 2, per model), so one free model doesn't hit its per-account rate limit.
+- `dispatch.ps1 -Id <id>` alone uses the brief's `Agent:`/`Model:`; `-Agent`/`-Model` still win (retries keep the
+  model they ran on, budget downgrades still go cheap).
 ## 0.2.15 (2026-12-15)
 
 ### Added

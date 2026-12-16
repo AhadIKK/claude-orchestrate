@@ -14,6 +14,8 @@ Notes: <constraints: no new dependencies, keep public API, etc.>
 Depends-on: <optional: ids that must pass first; the task is queued until then>
 Budget: <optional: e.g. 20m, 300k; over budget -> cancel or cheap-model retry>
 Kind: <optional: tests | ui | backend | refactor | docs | research | review; feeds route.ps1>
+Agent: <optional: oc | agy | claude | ...; who does it (dispatch -Agent and swarm.ps1 read it)>
+Model: <optional: cheap | a model id the user gave or route.ps1 / models.ps1 -Test listed>
 ```
 
 Rules:

@@ -1,8 +1,8 @@
 <#
 Dispatch a task brief to a worker agent (non-blocking).
-  -Agent    agy | oc | any key under "agents" in config.json (codex, gemini, aider, claude, ...)
+  -Agent    agy | oc | any key under "agents" in config.json (codex, gemini, aider, claude, ...); default: the brief's Agent: line
   -Id       task id; the brief must exist at <Root>/.orch/tasks/<Id>.md
-  -Model    "" (agent default) | cheap | <model id>
+  -Model    "" (agent default) | cheap | <model id>; default: the brief's Model: line
   -Worktree run in an isolated git worktree on branch orch/<Id> (merge later with integrate.ps1)
   -ReadOnly worker must not edit files (enforced for oc/codex/claude, contract-only for others)
   -Force    skip the running-task and scope-overlap guards
@@ -12,7 +12,7 @@ verified-good; wait.ps1 then releases it. No worker starts and no scope is held 
 Prints: DISPATCHED <agent> <id> <model> <handle> | QUEUED <id> waiting for: <deps>
 #>
 param(
-  [Parameter(Mandatory)][string]$Agent,
+  [string]$Agent = '',
   [Parameter(Mandatory)][string]$Id,
   [string]$Model = '',
   [string]$Root = (Get-Location).Path,
@@ -33,62 +33,12 @@ $brief = Join-Path $orch "tasks/$Id.md"
 if (-not (Test-Path $brief)) { throw "Brief not found: $brief" }
 $result = Join-Path $orch "results/$Id.md"
 $old = Get-Meta $orch $Id
-
-function Get-BodyField([string[]]$lines, [string]$name) {
-  $line = $lines | Where-Object { $_ -match "^\s*\**$name\**\s*:" } | Select-Object -First 1
-  if ($line) { ($line -replace "^\s*\**$name\**\s*:\s*\**", '').Trim() }
-}
-
-function Get-BriefLintProblems([string]$bodyText, [bool]$isReadOnly) {
-  $problems = New-Object System.Collections.Generic.List[string]
-  $lines = @($bodyText -split "`r?`n")
-
-  if (-not (Get-BodyField $lines 'Goal')) {
-    $problems.Add('no Goal: line')
-  }
-
-  $dw = Get-BodyField $lines 'Done[- ]when'
-  if (-not $isReadOnly -and -not $dw) {
-    $problems.Add('Done-when: line missing')
-  }
-  if ($dw) {
-    $spans = [regex]::Matches($dw, '`([^`]+)`')
-    if ($spans.Count -gt 1) {
-      $problems.Add("Done-when has $($spans.Count) backticked spans (expected at most 1)")
-    }
-    if ($spans.Count -ge 1) {
-      $cmd = $spans[0].Groups[1].Value
-      if ($cmd -match '&&|\|\|') {
-        $problems.Add('Done-when check command contains && or || (breaks Windows PowerShell 5.1)')
-      }
-    }
-  }
-
-  $nonEmpty = @($lines | Where-Object { $_.Trim() -ne '' }).Count
-  if ($nonEmpty -gt 25) {
-    $problems.Add("body has $nonEmpty non-empty lines (max 25)")
-  }
-
-  if (-not $isReadOnly) {
-    $rawScope = Get-BodyField $lines 'Scope'
-    if ($rawScope) {
-      foreach ($entry in ($rawScope -split '[,;]')) {
-        $rawItem = $entry.Trim().Trim('`', '"', "'")
-        if (-not $rawItem) { continue }
-        $norm = ($rawItem.Replace('\', '/') -replace '^\./', '').TrimEnd('/')
-        if ([IO.Path]::IsPathRooted($rawItem) -or $rawItem -match '^[a-zA-Z]:|^[/\\]|^~[/\\]' -or $norm -match '(^|/)\.\.(/|$)') {
-          $problems.Add("Scope path '$rawItem' is absolute or contains '..'")
-        }
-        if ($norm.ToLower() -match '(^|/)\.orch(/|$)') {
-          $problems.Add("Scope path '$rawItem' is inside .orch/")
-        }
-      }
-    }
-  }
-
-  return @($problems)
-}
-
+# The brief's "Agent:" and "Model:" lines designate the worker and model (a swarm gives each task its own).
+# -Agent and -Model given here win: a retry passes the model it ran on, a budget downgrade passes cheap.
+if (-not $Agent) { $Agent = Get-BriefBodyField $brief 'Agent' }
+if (-not $Agent) { throw "No worker for '$Id': pass -Agent, or add an 'Agent: oc' (or agy, claude, ...) line to the brief." }
+if ((Get-KnownAgents $cfg) -notcontains $Agent) { throw "Unknown agent '$Agent' for '$Id'. Use one of: $((Get-KnownAgents $cfg) -join ', ')" }
+if (-not $PSBoundParameters.ContainsKey('Model')) { $Model = Get-BriefModel $brief }
 # ---- dependencies: "Depends-on: id1, id2" ----
 # A task may not start until every listed task is verified-good (result STATUS: done plus CHECK: pass/none).
 # When they are not, dispatch records a queued request instead of starting a worker; wait.ps1 releases it.
