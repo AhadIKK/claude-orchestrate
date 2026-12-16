@@ -54,7 +54,7 @@ try {
   Set-Oc 'opencode/a-free' 'opencode-go/cheap-go'
   New-Brief $repo 'u2' @('Goal: x', 'Scope: u2.txt', 'Done-when: `exit 0`')
   $out = Invoke-Orch dispatch.ps1 -Agent oc -Id u2 -Root $repo
-  Assert-Contains $out 'not falling back to paid opencode-go/cheap-go' 'paid fallback dropped'
+  Assert-Contains ($out -replace '\s+', ' ') 'not falling back to paid opencode-go/cheap-go' 'paid fallback dropped'
   Assert-Contains $out 'fallback=opencode/b-free' 'next free model is the fallback'
   Wait-Result $repo 'u2'
 
@@ -62,7 +62,7 @@ try {
   Set-Oc 'opencode-go/cheap-go' 'opencode-go/pricey-go'
   New-Brief $repo 'u3' @('Goal: x', 'Scope: u3.txt', 'Done-when: `exit 0`')
   $out = Invoke-Orch dispatch.ps1 -Agent oc -Id u3 -Root $repo
-  Assert-Contains $out "Not using 'opencode-go/pricey-go' as fallback" 'expensive fallback dropped'
+  Assert-Contains ($out -replace '\s+', ' ') "Not using 'opencode-go/pricey-go' as fallback" 'expensive fallback dropped'
   Assert-Contains $out 'fallback=opencode/b-free' 'free last resort added'
 
   Write-Host '-- Go limit: recorded, Go skipped, free last resort runs'
@@ -76,7 +76,7 @@ try {
   Write-Host '-- next dispatch avoids Go while limited'
   New-Brief $repo 'u4' @('Goal: x', 'Scope: u4.txt', 'Done-when: `exit 0`')
   $out = Invoke-Orch dispatch.ps1 -Agent oc -Id u4 -Root $repo
-  Assert-Contains $out "usage limit for 'opencode-go/cheap-go' is used up" 'warns about the limit'
+  Assert-Contains ($out -replace '\s+', ' ') "usage limit for 'opencode-go/cheap-go' is used up" 'warns about the limit'
   Assert-Contains $out 'DISPATCHED oc u4 opencode/b-free' 'runs on a free model'
   Wait-Result $repo 'u4'
 
@@ -87,7 +87,7 @@ try {
   Write-Host '-- read-only lint'
   New-Brief $repo 'u5' @('Goal: x', 'Scope: read-only', 'Done-when: `exit 0`')
   $out = Invoke-Orch dispatch.ps1 -Agent mock -Id u5 -Root $repo -ReadOnly
-  Assert-Contains $out 'read-only task has a Done-when check' 'warns on a read-only check'
+  Assert-Contains ($out -replace '\s+', ' ') 'read-only task has a Done-when check' 'warns on a read-only check'
   [void](Invoke-Orch wait.ps1 -Root $repo -Timeout 60)
 } finally { Remove-Item Env:ORCH_GO_CATALOG_OFFLINE -ErrorAction SilentlyContinue; Remove-TestRepos }
 Complete-Test 'usage limits'
