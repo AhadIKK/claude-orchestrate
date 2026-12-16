@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.17 (2026-12-17)
 
 ### Fixed
 - **A run could use a whole OpenCode Go 5-hour window in minutes.** When the main model ended without a result, the worker
